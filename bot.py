@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 # Бот + сервер для веб апу (все в одному файлі)
 # Змінні Railway: BOT_TOKEN, PORT (8080). Адреса сайту береться автоматично.
+import json
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import telebot
@@ -11,6 +13,9 @@ from telebot import types
 TOKEN = os.environ["BOT_TOKEN"]
 PORT = int(os.environ.get("PORT", "8080"))
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+ADMIN_ID = 7660211311  # тільки цей адміністратор запускає таймер
+timer = {"end": 0.0, "total": 0}
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 
@@ -32,6 +37,12 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(HERE, "index.html"), "rb") as f:
                 body = f.read()
             ctype, code = "text/html; charset=utf-8", 200
+        elif path == "/api/timer":
+            left = int(max(0, timer["end"] - time.time()))
+            data = {"running": left > 0, "remaining": left, "total": timer["total"],
+                    "finished": timer["total"] > 0 and left == 0}
+            body = json.dumps(data).encode()
+            ctype, code = "application/json", 200
         elif path == "/health":
             body, ctype, code = b"ok", "text/plain", 200
         else:
@@ -58,6 +69,31 @@ def on_start(message):
     bot.send_message(message.chat.id,
                      "🎮 <b>Гра</b>\nНатисни кнопку, щоб відкрити карту.",
                      reply_markup=kb)
+
+
+@bot.message_handler(commands=["timer"])
+def on_timer(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    parts = message.text.split()
+    try:
+        minutes = float(parts[1].replace(",", "."))
+        if not 0 < minutes <= 24 * 60:
+            raise ValueError
+    except (IndexError, ValueError):
+        bot.reply_to(message, "Напиши так: <code>/timer 10</code> (10 хвилин)")
+        return
+    timer["total"] = int(minutes * 60)
+    timer["end"] = time.time() + timer["total"]
+    bot.reply_to(message, f"⏱ Таймер запущено на {minutes:g} хв.")
+
+
+@bot.message_handler(commands=["timerstop"])
+def on_timer_stop(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    timer["end"], timer["total"] = 0.0, 0
+    bot.reply_to(message, "⏹ Таймер зупинено.")
 
 
 def run_bot():
