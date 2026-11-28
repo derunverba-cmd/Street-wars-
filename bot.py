@@ -364,12 +364,17 @@ def run_bot():
     url = webapp_url()
     if url:
         try:
-            bot.set_chat_menu_button(
-                menu_button=types.MenuButtonWebApp("Грати", types.WebAppInfo(url)))
+            bot.set_chat_menu_button(menu_button=types.MenuButtonWebApp(
+                type="web_app", text="Грати", web_app=types.WebAppInfo(url)))
         except Exception as e:
             print("Кнопка меню не встановилась:", e)
     print("Бот запущено...")
-    bot.infinity_polling(skip_pending=True)
+    while True:   # якщо Telegram видав помилку (наприклад 409 під час оновлення), пробуємо знову
+        try:
+            bot.infinity_polling(skip_pending=True)
+        except Exception as e:
+            print("Помилка опитування, повтор через 5 с:", e)
+            time.sleep(5)
 
 
 if __name__ == "__main__":
