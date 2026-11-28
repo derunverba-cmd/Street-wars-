@@ -69,6 +69,15 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 #pick.on{display:flex}
 #pick .card{text-align:center;color:var(--text);width:80%}
 #pick button{width:100%;margin-top:10px}
+.inv-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.inv-row:last-child{border:0}.inv-row b{flex:1}
+.inv-row small{display:block;color:var(--mut);font-weight:400}
+.inv-row svg,.inv-row .e{width:34px;height:34px;font-size:28px;line-height:34px;text-align:center}
+.inv-row button{padding:8px 12px}
+.item .e{font-size:64px;line-height:88px}
+.chances{margin-top:14px}
+.chances div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.chances div:last-child{border:0}
 </style>
 </head>
 <body>
@@ -107,6 +116,8 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
         <button id="pbtn">Активувати</button>
       </div>
     </div>
+  <h2 style="margin-top:18px">Інвентар</h2>
+    <div class="card" id="inv"></div>
   </section>
 
   <section class="page" id="shop-p">
@@ -116,14 +127,15 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 
   <section class="page" id="roulette-p">
     <h2>Рулетка</h2>
-    <svg class="wheel" viewBox="0 0 200 210" aria-label="Порожня рулетка">
-      <circle cx="100" cy="110" r="90" style="fill:var(--panel);stroke:var(--line);stroke-width:8"/>
-      <circle cx="100" cy="110" r="70" style="fill:var(--bg);stroke:var(--line);stroke-width:2;stroke-dasharray:6 8"/>
-      <circle cx="100" cy="110" r="14" style="fill:var(--line)"/>
+    <svg class="wheel" viewBox="0 0 200 210" aria-label="Рулетка">
+      <g id="wg" style="transform-origin:100px 110px;transition:transform 4s cubic-bezier(.15,.7,.1,1)"></g>
+      <circle cx="100" cy="110" r="90" style="fill:none;stroke:var(--line);stroke-width:6"/>
+      <circle cx="100" cy="110" r="14" style="fill:var(--bg);stroke:var(--line);stroke-width:3"/>
       <polygon points="88,2 112,2 100,28" style="fill:var(--acc)"/>
     </svg>
-    <p class="center">Рулетка поки порожня.</p>
     <button id="spin" disabled>Крутити</button>
+    <p class="center" id="spinnote" style="margin-top:8px"></p>
+    <div class="card chances" id="chances"></div>
   </section>
 </main>
 
@@ -151,7 +163,7 @@ async function api(path,body){
   return j;
 }
 async function act(path,body,ok){try{ST=await api(path,body);paint();if(ok)toast(ok);return true}catch(e){toast(e.message);return false}}
-async function refresh(){try{ST=await api('/api/state');paint()}catch(e){$('#status').textContent=INIT?e.message:'Відкрий гру через Telegram-бота.'}}
+async function refresh(){if(spinning)return;try{ST=await api('/api/state');paint()}catch(e){$('#status').textContent=INIT?e.message:'Відкрий гру через Telegram-бота.'}}
 
 $$('nav button').forEach(b=>b.onclick=()=>{
   $$('nav button').forEach(x=>x.classList.toggle('on',x===b));
@@ -185,7 +197,14 @@ function pick(e){
   sel=[x,y];mark();if(ST)$('#hit').disabled=!(ST.battle.running&&ST.user.team);
 }
 function mark(){const m=$('#mk');if(!sel){m.style.display='none';return}m.style.display='block';m.style.left=sel[0]/W*100+'%';m.style.top=sel[1]/H*100+'%';m.style.width=m.style.height=100/W+'%'}
-function draw(px){const c=cv.getContext('2d');cv.width=W;cv.height=H;for(let i=0;i<px.length;i++){c.fillStyle=px[i]==='b'?'#3c64c8':'#c4443f';c.fillRect(i%W,(i/W)|0,1,1)}}
+function draw(px,team){
+  const c=cv.getContext('2d');cv.width=W;cv.height=H;
+  for(let i=0;i<px.length;i++){
+    const x=i%W,y=(i/W)|0,p=px[i];let col=p==='b'?'#3c64c8':'#c4443f';
+    if(team&&p!==team&&((x>0&&px[i-1]===team)||(x<W-1&&px[i+1]===team)||(y>0&&px[i-W]===team)||(y<H-1&&px[i+W]===team)))col=p==='b'?'#7fa2ff':'#ff8f87';
+    c.fillStyle=col;c.fillRect(x,y,1,1);
+  }
+}
 $('#hit').onclick=async()=>{if(!sel)return;$('#hit').disabled=true;if(await act('/api/hit',{x:sel[0],y:sel[1]})){sel=null;mark()}paint()};
 $('#pb').onclick=()=>act('/api/team',{team:'b'});
 $('#pr').onclick=()=>act('/api/team',{team:'r'});
@@ -202,13 +221,48 @@ setInterval(paintTimer,1000);setInterval(refresh,3000);
 
 /* Магазин */
 const glove=(a,b)=>`<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M28 48C26 24 46 12 62 17c16 5 22 20 18 36-2 8-8 12-14 14v14H36V67c-5-4-8-10-8-19z" fill="${a}"/><path d="M28 52c-9-2-12 10-4 15 5 3 11 0 12-6z" fill="${a}"/><rect x="34" y="80" width="34" height="14" rx="4" fill="${b}"/><path d="M42 26c6-5 16-4 20 2" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linecap="round" fill="none"/></svg>`;
-const ITEMS=[
-  {id:'blue',name:'Сині рукавиці',price:100,cur:'w',a:'#3b82f6',b:'#1e3a8a'},
-  {id:'green',name:'Зелені рукавиці',price:100,cur:'w',a:'#22c55e',b:'#14532d'}
-];
+const ALL={
+ blue:{name:'Сині рукавиці',pow:2,g:['#3b82f6','#1e3a8a']},
+ green:{name:'Зелені рукавиці',pow:2,g:['#22c55e','#14532d']},
+ red:{name:'Червоні рукавиці',pow:3,g:['#ef4444','#7f1d1d']},
+ bat:{name:'Біта',pow:5,e:'🏏'},
+ air:{name:'Пневматична зброя',pow:15,e:'🔫'}
+};
+const SHOP=[['blue',25],['green',25]];
+const pxw=n=>n===1?'піксель':n<5?'пікселі':'пікселів';
+const icon=id=>ALL[id].g?glove(...ALL[id].g):`<span class="e">${ALL[id].e}</span>`;
+let rot=0,spinning=false,SP={left:0,at:0};
+const SEG=[{id:'red',l:'🥊',c:'#c4443f',t:'Червоні рукавиці',p:'14.99'},{id:'bat',l:'🏏',c:'#a9742f',t:'Біта',p:'15'},{id:'air',l:'🔫',c:'#6b7280',t:'Пневматична зброя',p:'0.01'},{id:'d2',l:'2 D',c:'#2f9e8f',t:'2 D coins',p:'40'},{id:'d1',l:'1 D',c:'#3c64c8',t:'1 D coin',p:'30'}];
+function wheel(){
+  let g='';
+  SEG.forEach((s,i)=>{const a=(i*72-90)*Math.PI/180,b=((i+1)*72-90)*Math.PI/180,m=(a+b)/2;
+    g+=`<path d="M100 110L${100+90*Math.cos(a)} ${110+90*Math.sin(a)}A90 90 0 0 1 ${100+90*Math.cos(b)} ${110+90*Math.sin(b)}Z" fill="${s.c}"/><text x="${100+58*Math.cos(m)}" y="${110+58*Math.sin(m)}" text-anchor="middle" dominant-baseline="central" font-size="18" fill="#fff">${s.l}</text>`});
+  $('#wg').innerHTML=g;
+  $('#chances').innerHTML=SEG.map(s=>`<div><span>${s.l} ${s.t}</span><b>${s.p}%</b></div>`).join('');
+}
+function spinUI(){
+  const left=ST?Math.max(0,SP.left-Math.round((Date.now()-SP.at)/1000)):0;
+  $('#spin').disabled=spinning||!ST||left>0;
+  $('#spinnote').textContent=!ST?'':left>0?'Наступна спроба через '+fmt(left):'Можна крутити!';
+}
+setInterval(spinUI,1000);
+$('#spin').onclick=async()=>{
+  if(spinning)return;spinning=true;spinUI();
+  try{
+    const j=await api('/api/spin',{}),i=SEG.findIndex(s=>s.id===j.prize.id);
+    rot=(Math.floor(rot/360)+6)*360-(i+.5)*72;$('#wg').style.transform=`rotate(${rot}deg)`;
+    await new Promise(r=>setTimeout(r,4200));
+    ST=j;spinning=false;paint();toast(j.prize.text);
+  }catch(e){spinning=false;toast(e.message);spinUI()}
+};
+function inv(){
+  const u=ST&&ST.user,el=$('#inv');if(!u)return;
+  el.innerHTML=u.owned.length?u.owned.map(id=>{const i=ALL[id],on=u.equipped===id;return `<div class="inv-row">${icon(id)}<b>${i.name}<small>${i.pow} ${pxw(i.pow)} за удар</small></b><button data-id="${id}" ${on?'disabled':''}>${on?'Одягнено':'Одягнути'}</button></div>`}).join(''):'<p class="center">Тут поки порожньо. Купи рукавиці в магазині або крути рулетку.</p>';
+  $$('#inv button').forEach(b=>b.onclick=()=>act('/api/equip',{id:b.dataset.id},'Предмет змінено'));
+}
 function shop(){
   const own=ST?ST.user.owned:[];
-  $('#shop').innerHTML=ITEMS.map(i=>`<div class="card item">${glove(i.a,i.b)}<b>${i.name}</b><div class="price ${i.cur}">${i.price} ${i.cur.toUpperCase()} coins</div><button data-id="${i.id}" ${own.includes(i.id)?'disabled':''}>${own.includes(i.id)?'Куплено':'Купити'}</button></div>`).join('');
+  $('#shop').innerHTML=SHOP.map(([id,p])=>{const i=ALL[id];return `<div class="card item">${icon(id)}<b>${i.name}</b><div class="price d">${p} D coins</div><small class="center">${i.pow} ${pxw(i.pow)}</small><button data-id="${id}" ${own.includes(id)?'disabled':''}>${own.includes(id)?'Куплено':'Купити'}</button></div>`}).join('');
   $$('#shop button').forEach(b=>b.onclick=()=>act('/api/buy',{id:b.dataset.id},'Куплено'));
 }
 $('#pbtn').onclick=async()=>{if(await act('/api/promo',{code:$('#pin').value},'Промокод активовано'))$('#pin').value=''};
@@ -219,19 +273,20 @@ function paint(){
   ['hd','pd'].forEach(i=>$('#'+i).textContent=u.d);
   $('#uid').textContent=u.id;$('#nick').textContent=u.name;$('#lvl').textContent=u.level;
   $('#team').textContent=u.team?(u.team==='b'?'Синя':'Червона'):'—';
-  if(b.px!==lastPx){lastPx=b.px;draw(b.px)}
+  const key=b.px+(u.team||'');if(key!==lastPx){lastPx=key;draw(b.px,u.team)}
   const nb=b.px.split('b').length-1,pb=nb/b.px.length*100;
   $('#sb').style.width=pb+'%';$('#sr').style.width=(100-pb)+'%';
   T={running:b.running,finished:b.finished,left:b.remaining,at:Date.now()};paintTimer();
   $('#pick').classList.toggle('on',b.running&&!u.team);
   const side=u.team==='b'?'синіх':'червоних';
-  $('#status').textContent=b.running?(u.team?'Ти за '+side+'. Торкнись ворожого пікселя і натисни «Вдарити».':''):
+  $('#status').textContent=b.running?(u.team?'Ти за '+side+'. Світліші пікселі — лінія фронту. Торкнись одного з них і натисни «Вдарити».':''):
     b.finished?(nb*2>b.px.length?'Битва закінчилась: перемогли сині.':nb*2<b.px.length?'Битва закінчилась: перемогли червоні.':'Битва закінчилась унічию.'):
     'Битва ще не почалась. Чекай запуску від адміністратора.';
   $('#hit').disabled=!(b.running&&u.team&&sel);
-  shop();
+  SP={left:u.spin_left,at:Date.now()};
+  shop();inv();spinUI();
 }
-shop();apply();refresh();
+shop();inv();wheel();apply();refresh();
 </script>
 </body>
-</html>
+    </html>
