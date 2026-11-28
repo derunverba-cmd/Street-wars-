@@ -1,52 +1,200 @@
 # -*- coding: utf-8 -*-
-# Бот + сервер для веб апу (все в одному файлі)
-# Змінні Railway: BOT_TOKEN, PORT (8080). Адреса сайту береться автоматично.
+# Бот + сервер гри: піксельна битва синіх і червоних.
+# Змінні Railway: BOT_TOKEN, PORT (8080), DATABASE_URL (для збереження даних)
+import hashlib
+import hmac
 import json
 import os
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import psycopg2
 import telebot
 from telebot import types
 
 TOKEN = os.environ["BOT_TOKEN"]
 PORT = int(os.environ.get("PORT", "8080"))
+DB_URL = os.environ.get("DATABASE_URL")
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-ADMIN_ID = 7660211311  # тільки цей адміністратор запускає таймер
-timer = {"end": 0.0, "total": 0}
+ADMIN_ID = 7660211311          # тільки він запускає битву
+W = H = 64                     # розмір піксельної карти
+HIT_COOLDOWN = 1.0             # пауза між ударами, секунд
+ITEMS = {"blue": ("w", 100), "green": ("w", 100)}   # рукавиці: (валюта, ціна)
+PROMOS = {"test": {"w": 150, "d": 0}}               # пробний код, видали перед запуском
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
+lock = threading.RLock()
 
 
-def webapp_url():
-    url = os.environ.get("WEBAPP_URL")
-    if url:
-        return url.rstrip("/")
-    domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
-    return f"https://{domain}" if domain else None
+class ApiError(Exception):
+    pass
+
+
+# ---------- збереження (PostgreSQL) ----------
+_conn = None
+
+
+def db(sql, params=()):
+    global _conn
+    if not DB_URL:
+        return []
+    for attempt in (1, 2):
+        try:
+            if _conn is None or _conn.closed:
+                _conn = psycopg2.connect(DB_URL)
+                _conn.autocommit = True
+            with _conn.cursor() as cur:
+                cur.execute(sql, params)
+                return cur.fetchall() if cur.description else []
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            _conn = None
+            if attempt == 2:
+                raise
+
+
+def put(key, val):
+    db("INSERT INTO kv(key, value) VALUES(%s, %s) "
+       "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", (key, json.dumps(val)))
+
+
+def fresh_pixels():
+    return "".join("b" if x < W // 2 else "r" for _ in range(H) for x in range(W))
+
+
+users = {}
+last_hit = {}
+battle = {"id": 0, "end": 0.0, "total": 0, "px": fresh_pixels(), "teams": {}}
+
+if DB_URL:
+    db("CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT)")
+    for k, v in db("SELECT key, value FROM kv"):
+        if k == "battle":
+            battle = json.loads(v)
+        elif k.startswith("user:"):
+            users[int(k[5:])] = json.loads(v)
+    print("База підключена, гравців:", len(users))
+else:
+    print("УВАГА: DATABASE_URL не задано, дані не зберігаються після перезапуску")
+
+
+# ---------- перевірка, що запит прийшов із Telegram ----------
+def check_init(init):
+    try:
+        d = dict(urllib.parse.parse_qsl(init, keep_blank_values=True))
+        got = d.pop("hash")
+        text = "\n".join(f"{k}={d[k]}" for k in sorted(d))
+        key = hmac.new(b"WebAppData", TOKEN.encode(), hashlib.sha256).digest()
+        want = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(want, got) or time.time() - int(d["auth_date"]) > 86400:
+            return None
+        return json.loads(d["user"])
+    except Exception:
+        return None
+
+
+def get_user(tu):
+    uid = tu["id"]
+    name = "@" + tu["username"] if tu.get("username") else tu.get("first_name", "Гравець")
+    u = users.get(uid)
+    if not u:
+        u = {"id": uid, "name": name, "w": 0, "d": 0, "level": 1, "owned": [], "used": []}
+        users[uid] = u
+        put(f"user:{uid}", u)
+    elif u["name"] != name:
+        u["name"] = name
+        put(f"user:{uid}", u)
+    return u
+
+
+def state_for(u):
+    left = max(0, int(battle["end"] - time.time()))
+    return {
+        "user": {"id": u["id"], "name": u["name"], "w": u["w"], "d": u["d"],
+                 "level": u["level"], "owned": u["owned"],
+                 "team": battle["teams"].get(str(u["id"]))},
+        "battle": {"id": battle["id"], "running": left > 0, "remaining": left,
+                   "finished": battle["total"] > 0 and left == 0, "total": battle["total"],
+                   "w": W, "h": H, "px": battle["px"]},
+    }
+
+
+def hit(u, d, now, running):
+    team = battle["teams"].get(str(u["id"]))
+    if not running:
+        raise ApiError("Битва зараз не йде")
+    if not team:
+        raise ApiError("Спершу обери сторону")
+    if now - last_hit.get(u["id"], 0) < HIT_COOLDOWN:
+        raise ApiError("Не так швидко")
+    try:
+        x, y = int(d["x"]), int(d["y"])
+    except (KeyError, TypeError, ValueError):
+        raise ApiError("Обери піксель на карті")
+    if not (0 <= x < W and 0 <= y < H):
+        raise ApiError("Обери піксель на карті")
+    px = list(battle["px"])
+    if px[y * W + x] == team:
+        raise ApiError("Це твоя територія, обери ворожу")
+    dmg = 2 if ("blue" in u["owned"] or "green" in u["owned"]) else 1   # рукавиці = 2 пікселі
+    hits = [(x, y)]
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        nx, ny = x + dx, y + dy
+        if len(hits) < dmg and 0 <= nx < W and 0 <= ny < H and px[ny * W + nx] != team:
+            hits.append((nx, ny))
+    for hx, hy in hits:
+        px[hy * W + hx] = team
+    battle["px"] = "".join(px)
+    last_hit[u["id"]] = now
+    put("battle", battle)
+
+
+def route(path, u, d):
+    now = time.time()
+    running = now < battle["end"]
+    if path == "/api/team":
+        if not running:
+            raise ApiError("Битва зараз не йде")
+        if str(u["id"]) in battle["teams"]:
+            raise ApiError("Сторону вже обрано, змінити не можна")
+        if d.get("team") not in ("b", "r"):
+            raise ApiError("Невірна сторона")
+        battle["teams"][str(u["id"])] = d["team"]
+        put("battle", battle)
+    elif path == "/api/hit":
+        hit(u, d, now, running)
+    elif path == "/api/buy":
+        item = ITEMS.get(d.get("id"))
+        if not item or d["id"] in u["owned"]:
+            raise ApiError("Це вже куплено")
+        cur, price = item
+        if u[cur] < price:
+            raise ApiError("Не вистачає " + cur.upper() + " coins")
+        u[cur] -= price
+        u["owned"].append(d["id"])
+        put(f"user:{u['id']}", u)
+    elif path == "/api/promo":
+        code = str(d.get("code", "")).strip().lstrip("#").lower()
+        p = PROMOS.get(code)
+        if not p:
+            raise ApiError("Промокод не знайдено")
+        if code in u["used"]:
+            raise ApiError("Цей промокод уже активовано")
+        u["used"].append(code)
+        u["w"] += p["w"]
+        u["d"] += p["d"]
+        put(f"user:{u['id']}", u)
+    elif path != "/api/state":
+        raise ApiError("Невідома дія")
+    return state_for(u)
 
 
 class Handler(BaseHTTPRequestHandler):
-    """Віддає тільки сторінку веб апу, більше нічого з репозиторію не видно."""
-
-    def do_GET(self):
-        path = self.path.split("?")[0]
-        if path in ("/", "/index.html"):
-            with open(os.path.join(HERE, "index.html"), "rb") as f:
-                body = f.read()
-            ctype, code = "text/html; charset=utf-8", 200
-        elif path == "/api/timer":
-            left = int(max(0, timer["end"] - time.time()))
-            data = {"running": left > 0, "remaining": left, "total": timer["total"],
-                    "finished": timer["total"] > 0 and left == 0}
-            body = json.dumps(data).encode()
-            ctype, code = "application/json", 200
-        elif path == "/health":
-            body, ctype, code = b"ok", "text/plain", 200
-        else:
-            body, ctype, code = b"Not found", "text/plain", 404
+    def reply(self, code, body, ctype="application/json"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -54,8 +202,45 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def api(self, path, data):
+        tu = check_init(self.headers.get("X-Init-Data", ""))
+        if not tu:
+            return self.reply(401, {"error": "Відкрий гру через Telegram"})
+        try:
+            with lock:
+                self.reply(200, route(path, get_user(tu), data))
+        except ApiError as e:
+            self.reply(400, {"error": str(e)})
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path in ("/", "/index.html"):
+            with open(os.path.join(HERE, "index.html"), "rb") as f:
+                return self.reply(200, f.read(), "text/html; charset=utf-8")
+        if path == "/health":
+            return self.reply(200, b"ok", "text/plain")
+        if path == "/api/state":
+            return self.api(path, {})
+        self.reply(404, b"Not found", "text/plain")
+
+    def do_POST(self):
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        except ValueError:
+            data = {}
+        self.api(self.path.split("?")[0], data)
+
     def log_message(self, *args):
         pass
+
+
+# ---------- бот ----------
+def webapp_url():
+    url = os.environ.get("WEBAPP_URL")
+    if url:
+        return url.rstrip("/")
+    domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
+    return f"https://{domain}" if domain else None
 
 
 @bot.message_handler(commands=["start", "play"])
@@ -66,13 +251,14 @@ def on_start(message):
         return
     kb = types.InlineKeyboardMarkup()
     kb.add(types.InlineKeyboardButton("🎮 Відкрити гру", web_app=types.WebAppInfo(url)))
-    bot.send_message(message.chat.id,
-                     "🎮 <b>Гра</b>\nНатисни кнопку, щоб відкрити карту.",
+    bot.send_message(message.chat.id, "🎮 <b>Гра</b>\nНатисни кнопку, щоб відкрити карту.",
                      reply_markup=kb)
 
 
 @bot.message_handler(commands=["timer"])
 def on_timer(message):
+    """/timer 10 — нова битва на 10 хвилин: карта і сторони скидаються."""
+    global battle
     if message.from_user.id != ADMIN_ID:
         return
     parts = message.text.split()
@@ -83,17 +269,23 @@ def on_timer(message):
     except (IndexError, ValueError):
         bot.reply_to(message, "Напиши так: <code>/timer 10</code> (10 хвилин)")
         return
-    timer["total"] = int(minutes * 60)
-    timer["end"] = time.time() + timer["total"]
-    bot.reply_to(message, f"⏱ Таймер запущено на {minutes:g} хв.")
+    total = int(minutes * 60)
+    with lock:
+        battle = {"id": battle["id"] + 1, "end": time.time() + total, "total": total,
+                  "px": fresh_pixels(), "teams": {}}
+        last_hit.clear()
+        put("battle", battle)
+    bot.reply_to(message, f"⚔️ Битву №{battle['id']} розпочато на {minutes:g} хв.")
 
 
 @bot.message_handler(commands=["timerstop"])
 def on_timer_stop(message):
     if message.from_user.id != ADMIN_ID:
         return
-    timer["end"], timer["total"] = 0.0, 0
-    bot.reply_to(message, "⏹ Таймер зупинено.")
+    with lock:
+        battle["end"] = time.time()
+        put("battle", battle)
+    bot.reply_to(message, "⏹ Битву завершено.")
 
 
 def run_bot():
