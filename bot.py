@@ -69,7 +69,9 @@ def db(sql, params=()):
     for attempt in (1, 2):
         try:
             if _conn is None or _conn.closed:
-                _conn = psycopg2.connect(DB_URL)
+                _conn = psycopg2.connect(DB_URL, connect_timeout=5, keepalives=1, keepalives_idle=30,
+                                 keepalives_interval=10, keepalives_count=3,
+                                 options="-c statement_timeout=8000")
                 _conn.autocommit = True
             with _conn.cursor() as cur:
                 cur.execute(sql, params)
