@@ -46,7 +46,9 @@ rng = random.SystemRandom()
 CASES = {"bronze": {"cur": "w", "price": 20,
                     "drops": [("knife", 0.01), ("bgloves", 0.01), ("stone", 25), ("board", 35), ("stick", 39.98)]}}
 PRIZE_ON_TIME_WIN = True       # приз переможцям і тоді, коли битва закінчилась за часом
-PROMOS = {"start": {"w": 0, "d": 50}}
+STARS_PER_W = 2               # скільки зірок Telegram коштує 1 W coin
+MAX_TOPUP_W = 5000             # максимум W coins за одне поповнення
+PROMOS = {"start": {"w": 0, "d": 100}}
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 lock = threading.RLock()
@@ -88,6 +90,7 @@ def fresh_pixels():
 
 
 users = {}
+paid_ids = set()               # вже зараховані платежі, щоб не нарахувати двічі
 battle = {"id": 0, "end": 0.0, "total": 0, "px": fresh_pixels(), "teams": {}, "cd": {}, "over": False, "winner": None}
 
 if DB_URL:
@@ -97,6 +100,8 @@ if DB_URL:
             battle = json.loads(v)
             battle.setdefault("cd", {})
             battle.setdefault("over", time.time() >= battle["end"])
+        elif k.startswith("pay:"):
+            paid_ids.add(k[4:])
         elif k.startswith("user:"):
             users[int(k[5:])] = json.loads(v)
     print("База підключена, гравців:", len(users))
@@ -314,6 +319,7 @@ def route(path, u, d):
     now = time.time()
     running = now < battle["end"]
     prize = None
+    extra = None
     if path == "/api/team":
         if not running:
             raise ApiError("Битва зараз не йде")
@@ -350,6 +356,18 @@ def route(path, u, d):
             raise ApiError("Не вистачає " + case["cur"].upper() + " coins")
         u[case["cur"]] -= case["price"]
         prize = open_case(u, case)
+    elif path == "/api/topup":
+        try:
+            n = int(d.get("w"))
+        except (TypeError, ValueError):
+            raise ApiError("Вкажи, скільки W coins поповнити")
+        if not 1 <= n <= MAX_TOPUP_W:
+            raise ApiError(f"Можна поповнити від 1 до {MAX_TOPUP_W} W coins")
+        link = bot.create_invoice_link(
+            title="Поповнення W coins", description=f"{n} W coins за {n * STARS_PER_W} ⭐",
+            payload=f"w:{u['id']}:{n}", provider_token="", currency="XTR",
+            prices=[types.LabeledPrice(label=f"{n} W coins", amount=n * STARS_PER_W)])
+        extra = {"link": link}
     elif path == "/api/promo":
         code = str(d.get("code", "")).strip().lstrip("#").lower()
         p = PROMOS.get(code)
@@ -366,6 +384,8 @@ def route(path, u, d):
     out = state_for(u)
     if prize:
         out["prize"] = prize
+    if extra:
+        out.update(extra)
     return out
 
 
@@ -464,6 +484,37 @@ def on_timer_stop(message):
             battle["end"] = time.time()
             finish("time")
     bot.reply_to(message, "⏹ Битву завершено.")
+
+
+@bot.pre_checkout_query_handler(func=lambda q: True)
+def on_pre_checkout(q):
+    ok = q.invoice_payload.startswith("w:")
+    bot.answer_pre_checkout_query(q.id, ok=ok, error_message=None if ok else "Невірний платіж")
+
+
+@bot.message_handler(content_types=["successful_payment"])
+def on_paid(message):
+    """Оплата зірками пройшла: нараховуємо W coins (один раз на кожен платіж)."""
+    sp = message.successful_payment
+    try:
+        kind, uid, coins = sp.invoice_payload.split(":")
+        uid, coins = int(uid), int(coins)
+    except ValueError:
+        return
+    if (kind != "w" or uid != message.from_user.id or sp.currency != "XTR"
+            or sp.total_amount != coins * STARS_PER_W):
+        print("Платіж не збігається, пропущено:", sp.invoice_payload)
+        return
+    cid = sp.telegram_payment_charge_id
+    with lock:
+        u = users.get(uid)
+        if cid in paid_ids or not u:
+            return
+        paid_ids.add(cid)
+        put(f"pay:{cid}", {"user": uid, "w": coins})
+        u["w"] += coins
+        put(f"user:{uid}", u)
+    bot.send_message(uid, f"✅ Поповнення пройшло: +{coins} W coins")
 
 
 def run_bot():
