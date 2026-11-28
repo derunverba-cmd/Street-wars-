@@ -7,6 +7,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Russo+One&display=swap" rel="stylesheet">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+window.__ok=false;
+function __say(t){var s=document.getElementById('status');if(s)s.textContent=t}
+window.addEventListener('error',function(e){__say('Помилка: '+e.message)});
+window.addEventListener('unhandledrejection',function(e){__say('Помилка: '+((e.reason&&e.reason.message)||e.reason))});
+setTimeout(function(){var s=document.getElementById('status');if(!window.__ok&&s&&(!s.textContent||s.textContent==='Завантаження…'))__say('Гра не запустилась. Онови Telegram і Android System WebView.')},5000);
+</script>
 <style>
 :root{--bg:#12141f;--panel:#1c2033;--line:#2d3452;--text:#f3efe6;--mut:#8f97b5;--acc:#ff5a4d;--w:#f5c542;--d:#4fd8c4}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
@@ -122,7 +129,7 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
     </div>
     <div id="score"><div id="sb"></div><div id="sr"></div></div>
     <div id="pct"><span id="pbl"></span><span id="prl"></span></div>
-    <p class="hint" id="status"></p>
+    <p class="hint" id="status">Завантаження…</p>
     <button id="hit" disabled>Вдарити</button>
   </section>
 
@@ -195,10 +202,14 @@ let ST=null,sel=null,W=64,H=64,lastPx='',T={running:false,finished:false,left:0,
 let tt;
 function toast(m,ms=1800){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),ms)}
 async function api(path,body){
-  const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Init-Data':INIT,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store'});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(j.error||'Помилка зв’язку');
-  return j;
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),12000);
+  try{
+    const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Init-Data':INIT,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:ac.signal});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||'Помилка зв’язку');
+    return j;
+  }catch(e){if(e.name==='AbortError')throw new Error('Сервер не відповідає, спробуй за хвилину');throw e}
+  finally{clearTimeout(tm)}
 }
 async function act(path,body,ok){try{ST=await api(path,body);paint();if(ok)toast(ok);return true}catch(e){toast(e.message);return false}}
 async function refresh(){if(spinning)return;try{ST=await api('/api/state');paint()}catch(e){$('#status').textContent=INIT?e.message:'Відкрий гру через Telegram-бота.'}}
@@ -307,18 +318,4 @@ const SEG=[{id:'red',l:'🥊',c:'#c4443f',t:'Червоні рукавиці',p:
 function wheel(){
   let g='';
   SEG.forEach((s,i)=>{const a=(i*72-90)*Math.PI/180,b=((i+1)*72-90)*Math.PI/180,m=(a+b)/2;
-    g+=`<path d="M100 110L${100+90*Math.cos(a)} ${110+90*Math.sin(a)}A90 90 0 0 1 ${100+90*Math.cos(b)} ${110+90*Math.sin(b)}Z" fill="${s.c}"/><text x="${100+58*Math.cos(m)}" y="${110+58*Math.sin(m)}" text-anchor="middle" dominant-baseline="central" font-size="18" fill="#fff">${s.l}</text>`});
-  $('#wg').innerHTML=g;
-  $('#chances').innerHTML=SEG.map(s=>`<div><span>${s.l} ${s.t}</span><b>${s.p}%</b></div>`).join('');
-}
-function spinUI(){
-  const left=ST?Math.max(0,SP.left-Math.round((Date.now()-SP.at)/1000)):0;
-  const fr=ST?ST.user.free_spins:0;$('#spin').disabled=spinning||!ST||(left>0&&!fr);
-  $('#spinnote').textContent=!ST?'':fr>0?'Безкоштовних спроб: '+fr:left>0?'Наступна спроба через '+fmt(left):'Можна крутити!';
-}
-setInterval(spinUI,1000);
-$('#spin').onclick=async()=>{
-  if(spinning)return;spinning=true;spinUI();
-  try{
-    const j=await api('/api/spin',{}),i=SEG.findIndex(s=>s.id===j.prize.id);
-    rot=(Math.floor(rot/360)+6)*360-(i+.5)*72;$('#wg')                     </html>
+    g+=`<path d="M100 110L${100+90*Math.cos(a)} ${110+90*Math.sin(a)}A90 90 0 0 1 ${100+90*Math.cos(b)} ${110+90*Math.sin(b)}Z" fill="${s.c}"/><text x="${100+58*Math.cos(m)}" y="${110+58*Math.sin(m                     </html>
