@@ -21,13 +21,6 @@ header h1{font-size:22px;letter-spacing:.5px}
 main{flex:1;overflow:auto;padding:8px 14px 14px}
 .page{display:none}.page.on{display:block}
 .stage{position:relative}
-#vp{width:100%;aspect-ratio:1;overflow:auto;overscroll-behavior:contain;background:var(--panel);border:2px solid var(--line);border-radius:14px}
-#map{position:relative;display:grid;grid-template-columns:repeat(21,40px);grid-auto-rows:40px;gap:2px;width:max-content;padding:6px}
-.t{border-radius:6px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.25)}
-.t.b{background:#3c64c8}.t.r{background:#c4443f}.t.m{background:#d9d2bd}
-.t.k{background:#3b4058;box-shadow:inset 0 3px 0 rgba(255,255,255,.12),inset 0 -4px 0 rgba(0,0,0,.35)}
-.t.me{position:relative}
-.t.me::after{content:"";position:absolute;inset:20%;border-radius:50%;background:var(--w);border:3px solid #fff;box-shadow:0 0 0 3px rgba(0,0,0,.35)}
 #timer{position:absolute;top:8px;right:8px;min-width:88px;padding:6px 12px;text-align:center;background:rgba(18,20,31,.9);border:1px solid var(--line);border-radius:12px;pointer-events:none}
 #timer small{display:block;color:var(--mut);font-size:11px}
 #timer b{font-family:"Russo One",sans-serif;font-weight:400;font-size:20px}
@@ -63,6 +56,19 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:999px;font-weight:500;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90%;text-align:center}
 #toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
+#vp{width:100%;aspect-ratio:1;overflow:hidden;touch-action:none;background:var(--panel);border:2px solid var(--line);border-radius:14px}
+#pan{position:relative;width:100%;aspect-ratio:1;transform-origin:0 0}
+#cv{display:block;width:100%;height:100%;image-rendering:pixelated}
+#mk{position:absolute;display:none;pointer-events:none;outline:calc(2px/var(--z,1)) solid #fff;box-shadow:0 0 0 calc(3px/var(--z,1)) rgba(0,0,0,.5)}
+.zoom{position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:38px;height:38px;padding:0;font-size:20px;background:rgba(18,20,31,.9);border:1px solid var(--line)}
+#score{display:flex;height:12px;border-radius:6px;overflow:hidden;margin-top:10px;background:var(--line)}
+#sb{background:#3c64c8}#sr{background:#c4443f}
+#hit{width:100%;margin-top:10px;padding:14px;font-size:17px}
+#pick{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(18,20,31,.85);border-radius:14px;z-index:2}
+#pick.on{display:flex}
+#pick .card{text-align:center;color:var(--text);width:80%}
+#pick button{width:100%;margin-top:10px}
 </style>
 </head>
 <body>
@@ -74,10 +80,15 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 <main>
   <section class="page on" id="map-p">
     <div class="stage">
-      <div id="vp"><div id="map" aria-label="Карта"></div></div>
+      <div id="vp"><div id="pan"><canvas id="cv"></canvas><div id="mk"></div></div></div>
       <div id="timer"><small id="tl">Чекає старту</small><b id="tv">00:00</b></div>
+      <div class="zoom"><button id="zi">+</button><button id="zo">−</button></div>
+      <div id="pick"><div class="card"><b>Обери сторону</b><p class="center">Змінити її до кінця битви не можна.</p>
+        <button id="pb" style="background:#3c64c8">Синя</button><button id="pr" style="background:#c4443f">Червона</button></div></div>
     </div>
-    <p class="hint">Синя територія ліворуч, червона праворуч. Торкнись сусідньої клітинки, щоб піти.</p>
+    <div id="score"><div id="sb"></div><div id="sr"></div></div>
+    <p class="hint" id="status"></p>
+    <button id="hit" disabled>Вдарити</button>
   </section>
 
   <section class="page" id="profile-p">
@@ -86,6 +97,7 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
       <div class="row"><span>Айді</span><b id="uid">—</b></div>
       <div class="row"><span>Нік</span><b id="nick">Гравець</b></div>
       <div class="row"><span>Рівень</span><b id="lvl">1</b></div>
+      <div class="row"><span>Сторона</span><b id="team">—</b></div>
       <div class="coins">
         <div class="coin w"><span>W coins</span><b id="pw">0</b></div>
         <div class="coin d"><span>D coins</span><b id="pd">0</b></div>
@@ -127,60 +139,66 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const tg=window.Telegram&&Telegram.WebApp;
 if(tg){tg.ready();tg.expand();if(tg.disableVerticalSwipes)tg.disableVerticalSwipes();}
-const U=(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user)||{};
-
-// Тимчасово: баланс і покупки зберігаються на телефоні. Справжні дані будуть на сервері.
-let S={w:0,d:0,level:1,owned:{},used:{},pos:[10,10]};
-try{Object.assign(S,JSON.parse(localStorage.getItem('game')||'{}'))}catch(e){}
-const save=()=>{try{localStorage.setItem('game',JSON.stringify(S))}catch(e){}};
+const INIT=(tg&&tg.initData)||'';
+let ST=null,sel=null,W=64,H=64,lastPx='',T={running:false,finished:false,left:0,at:0};
 
 let tt;
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1800)}
+async function api(path,body){
+  const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Init-Data':INIT,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||'Помилка зв’язку');
+  return j;
+}
+async function act(path,body,ok){try{ST=await api(path,body);paint();if(ok)toast(ok);return true}catch(e){toast(e.message);return false}}
+async function refresh(){try{ST=await api('/api/state');paint()}catch(e){$('#status').textContent=INIT?e.message:'Відкрий гру через Telegram-бота.'}}
 
 $$('nav button').forEach(b=>b.onclick=()=>{
   $$('nav button').forEach(x=>x.classList.toggle('on',x===b));
   $$('.page').forEach(p=>p.classList.toggle('on',p.id===b.dataset.p));
-  if(b.dataset.p==='map-p')center(false);
 });
 
-/* Карта 21x21: ліворуч синя територія, посередині нейтральна смуга, праворуч червона */
-const N=21,M=10;
-function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
-const r=rng(11),G=[];
-for(let y=0;y<N;y++){G[y]=[];for(let x=0;x<N;x++){
-  G[y][x]=x===M?'m':(r()<.13?'k':(x<M?'b':'r'));
-}}
-if(!S.pos||G[S.pos[1]]===undefined||G[S.pos[1]][S.pos[0]]===undefined||G[S.pos[1]][S.pos[0]]==='k')S.pos=[M,M];
-const map=$('#map'),vp=$('#vp'),cells=[];
-for(let y=0;y<N;y++)for(let x=0;x<N;x++){
-  const c=document.createElement('div');c.className='t '+G[y][x];c.onclick=()=>go(x,y);map.append(c);cells.push(c);
+/* Карта з пікселів: масштабування двома пальцями, перетягування, вибір пікселя */
+const vp=$('#vp'),pan=$('#pan'),cv=$('#cv');
+let z=1,tx=0,ty=0;
+function apply(){const w=vp.clientWidth;z=Math.min(8,Math.max(1,z));tx=Math.min(0,Math.max(w*(1-z),tx));ty=Math.min(0,Math.max(w*(1-z),ty));pan.style.transform=`translate(${tx}px,${ty}px) scale(${z})`;pan.style.setProperty('--z',z)}
+function zoomAt(f,px,py){const nz=Math.min(8,Math.max(1,z*f)),k=nz/z;tx=px-(px-tx)*k;ty=py-(py-ty)*k;z=nz;apply()}
+$('#zi').onclick=()=>zoomAt(1.6,vp.clientWidth/2,vp.clientWidth/2);
+$('#zo').onclick=()=>zoomAt(1/1.6,vp.clientWidth/2,vp.clientWidth/2);
+vp.addEventListener('wheel',e=>{e.preventDefault();const r=vp.getBoundingClientRect();zoomAt(e.deltaY<0?1.2:1/1.2,e.clientX-r.left,e.clientY-r.top)},{passive:false});
+const P=new Map();let moved=0,last=null;
+const pinch=()=>{const a=[...P.values()];return a.length<2?null:{d:Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]),cx:(a[0][0]+a[1][0])/2,cy:(a[0][1]+a[1][1])/2}};
+vp.addEventListener('pointerdown',e=>{vp.setPointerCapture(e.pointerId);P.set(e.pointerId,[e.clientX,e.clientY]);moved=0;last=pinch()});
+vp.addEventListener('pointermove',e=>{
+  if(!P.has(e.pointerId))return;
+  const old=P.get(e.pointerId);P.set(e.pointerId,[e.clientX,e.clientY]);
+  if(P.size===1){const dx=e.clientX-old[0],dy=e.clientY-old[1];moved+=Math.abs(dx)+Math.abs(dy);tx+=dx;ty+=dy;apply()}
+  else if(P.size===2){const n=pinch();moved=99;
+    if(last){const r=vp.getBoundingClientRect();zoomAt(n.d/last.d,n.cx-r.left,n.cy-r.top);tx+=n.cx-last.cx;ty+=n.cy-last.cy;apply()}
+    last=n}
+});
+const up=e=>{if(!P.has(e.pointerId))return;P.delete(e.pointerId);last=null;if(e.type==='pointerup'&&moved<8&&P.size===0)pick(e)};
+vp.addEventListener('pointerup',up);vp.addEventListener('pointercancel',up);
+function pick(e){
+  const r=cv.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);
+  if(x<0||y<0||x>=W||y>=H)return;
+  sel=[x,y];mark();if(ST)$('#hit').disabled=!(ST.battle.running&&ST.user.team);
 }
-function center(smooth){
-  const c=cells[S.pos[1]*N+S.pos[0]];
-  vp.scrollTo({left:c.offsetLeft-vp.clientWidth/2+c.offsetWidth/2,top:c.offsetTop-vp.clientHeight/2+c.offsetHeight/2,behavior:smooth?'smooth':'auto'});
-}
-function draw(){cells.forEach((c,i)=>c.classList.toggle('me',i===S.pos[1]*N+S.pos[0]))}
-function go(x,y){
-  const[px,py]=S.pos;
-  if(G[y][x]==='k')return toast('Тут камінь, пройти не можна');
-  if(Math.abs(x-px)+Math.abs(y-py)!==1)return toast('Іди на сусідню клітинку');
-  S.pos=[x,y];save();draw();center(true);
-}
+function mark(){const m=$('#mk');if(!sel){m.style.display='none';return}m.style.display='block';m.style.left=sel[0]/W*100+'%';m.style.top=sel[1]/H*100+'%';m.style.width=m.style.height=100/W+'%'}
+function draw(px){const c=cv.getContext('2d');cv.width=W;cv.height=H;for(let i=0;i<px.length;i++){c.fillStyle=px[i]==='b'?'#3c64c8':'#c4443f';c.fillRect(i%W,(i/W)|0,1,1)}}
+$('#hit').onclick=async()=>{if(!sel)return;$('#hit').disabled=true;if(await act('/api/hit',{x:sel[0],y:sel[1]})){sel=null;mark()}paint()};
+$('#pb').onclick=()=>act('/api/team',{team:'b'});
+$('#pr').onclick=()=>act('/api/team',{team:'r'});
 
-/* Таймер: час запускає адміністратор командою в боті, усі гравці бачать той самий відлік */
-let T={running:false,finished:false,left:0,at:0};
+/* Таймер: відлік іде на сервері, усі бачать те саме */
 const fmt=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60),c=s%60,p=n=>String(n).padStart(2,'0');return(h?h+':':'')+p(m)+':'+p(c)};
 function paintTimer(){
   const left=T.running?Math.max(0,T.left-Math.round((Date.now()-T.at)/1000)):0;
   $('#tv').textContent=fmt(left);
   $('#timer').classList.toggle('run',T.running&&left>0);
-  $('#tl').textContent=T.running&&left>0?'Таймер іде':(T.finished||T.running?'Час вийшов':'Чекає старту');
+  $('#tl').textContent=T.running&&left>0?'Битва іде':(T.finished||T.running?'Час вийшов':'Чекає старту');
 }
-async function poll(){
-  try{const j=await(await fetch('/api/timer',{cache:'no-store'})).json();T={running:j.running,finished:j.finished,left:j.remaining,at:Date.now()}}catch(e){}
-  paintTimer();
-}
-setInterval(paintTimer,1000);setInterval(poll,5000);poll();
+setInterval(paintTimer,1000);setInterval(refresh,3000);
 
 /* Магазин */
 const glove=(a,b)=>`<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M28 48C26 24 46 12 62 17c16 5 22 20 18 36-2 8-8 12-14 14v14H36V67c-5-4-8-10-8-19z" fill="${a}"/><path d="M28 52c-9-2-12 10-4 15 5 3 11 0 12-6z" fill="${a}"/><rect x="34" y="80" width="34" height="14" rx="4" fill="${b}"/><path d="M42 26c6-5 16-4 20 2" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linecap="round" fill="none"/></svg>`;
@@ -188,33 +206,32 @@ const ITEMS=[
   {id:'blue',name:'Сині рукавиці',price:100,cur:'w',a:'#3b82f6',b:'#1e3a8a'},
   {id:'green',name:'Зелені рукавиці',price:100,cur:'w',a:'#22c55e',b:'#14532d'}
 ];
-const cn=c=>c==='w'?'W':'D';
 function shop(){
-  $('#shop').innerHTML=ITEMS.map(i=>`<div class="card item">${glove(i.a,i.b)}<b>${i.name}</b><div class="price ${i.cur}">${i.price} ${cn(i.cur)} coins</div><button data-id="${i.id}" ${S.owned[i.id]?'disabled':''}>${S.owned[i.id]?'Куплено':'Купити'}</button></div>`).join('');
-  $$('#shop button').forEach(b=>b.onclick=()=>buy(b.dataset.id));
+  const own=ST?ST.user.owned:[];
+  $('#shop').innerHTML=ITEMS.map(i=>`<div class="card item">${glove(i.a,i.b)}<b>${i.name}</b><div class="price ${i.cur}">${i.price} ${i.cur.toUpperCase()} coins</div><button data-id="${i.id}" ${own.includes(i.id)?'disabled':''}>${own.includes(i.id)?'Куплено':'Купити'}</button></div>`).join('');
+  $$('#shop button').forEach(b=>b.onclick=()=>act('/api/buy',{id:b.dataset.id},'Куплено'));
 }
-function buy(id){
-  const i=ITEMS.find(x=>x.id===id);
-  if(S[i.cur]<i.price)return toast('Не вистачає '+cn(i.cur)+' coins');
-  S[i.cur]-=i.price;S.owned[id]=1;save();shop();render();toast(i.name+' куплено');
-}
+$('#pbtn').onclick=async()=>{if(await act('/api/promo',{code:$('#pin').value},'Промокод активовано'))$('#pin').value=''};
 
-/* Профіль і промокоди */
-const PROMOS={test:{w:150,d:0}}; // тимчасовий пробний код, справжні коди перенесемо на сервер
-$('#pbtn').onclick=()=>{
-  const c=$('#pin').value.trim().replace(/^#/,'').toLowerCase(),p=PROMOS[c];
-  if(!p)return toast('Промокод не знайдено');
-  if(S.used[c])return toast('Цей промокод уже активовано');
-  S.used[c]=1;S.w+=p.w;S.d+=p.d;save();render();$('#pin').value='';toast('Промокод активовано');
-};
-function render(){
-  ['hw','pw'].forEach(i=>$('#'+i).textContent=S.w);
-  ['hd','pd'].forEach(i=>$('#'+i).textContent=S.d);
-  $('#lvl').textContent=S.level;
+function paint(){
+  const u=ST.user,b=ST.battle;W=b.w;H=b.h;
+  ['hw','pw'].forEach(i=>$('#'+i).textContent=u.w);
+  ['hd','pd'].forEach(i=>$('#'+i).textContent=u.d);
+  $('#uid').textContent=u.id;$('#nick').textContent=u.name;$('#lvl').textContent=u.level;
+  $('#team').textContent=u.team?(u.team==='b'?'Синя':'Червона'):'—';
+  if(b.px!==lastPx){lastPx=b.px;draw(b.px)}
+  const nb=b.px.split('b').length-1,pb=nb/b.px.length*100;
+  $('#sb').style.width=pb+'%';$('#sr').style.width=(100-pb)+'%';
+  T={running:b.running,finished:b.finished,left:b.remaining,at:Date.now()};paintTimer();
+  $('#pick').classList.toggle('on',b.running&&!u.team);
+  const side=u.team==='b'?'синіх':'червоних';
+  $('#status').textContent=b.running?(u.team?'Ти за '+side+'. Торкнись ворожого пікселя і натисни «Вдарити».':''):
+    b.finished?(nb*2>b.px.length?'Битва закінчилась: перемогли сині.':nb*2<b.px.length?'Битва закінчилась: перемогли червоні.':'Битва закінчилась унічию.'):
+    'Битва ще не почалась. Чекай запуску від адміністратора.';
+  $('#hit').disabled=!(b.running&&u.team&&sel);
+  shop();
 }
-$('#uid').textContent=U.id||'—';
-$('#nick').textContent=U.username?'@'+U.username:(U.first_name||'Гравець');
-render();shop();draw();center(false);
+shop();apply();refresh();
 </script>
 </body>
 </html>
