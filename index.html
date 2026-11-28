@@ -81,12 +81,34 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 #mk{background:rgba(255,255,255,.14)}
 #pct{display:flex;justify-content:space-between;font-weight:600;font-size:14px;margin-top:6px}
 #pbl{color:#7fa2ff}#prl{color:#ff8f87}
+.ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,12,20,.88);z-index:50}
+.ov.on{display:flex}
+#topup{align-items:flex-end}
+.sheet{width:100%;border-radius:18px 18px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom));text-align:center}
+.sheet input{width:100%;margin:10px 0 6px;text-align:center}
+.sheet button{width:100%;margin-top:8px}
+.ghost{background:var(--line)!important;color:var(--text)!important}
+.stage2{position:relative;width:240px;height:260px}
+.bbase,.blid,.glow,.prize{position:absolute;left:50%}
+.bbase{bottom:0;width:130px;height:84px;margin-left:-65px;border-radius:8px;background:linear-gradient(#b5732a,#6f420f);box-shadow:inset 0 -8px 0 rgba(0,0,0,.25)}
+.blid{bottom:80px;width:144px;height:34px;margin-left:-72px;border-radius:8px 8px 4px 4px;background:linear-gradient(#e0a355,#a4631f);transform-origin:0 100%;transition:transform .7s cubic-bezier(.3,1.4,.5,1)}
+.glow{bottom:40px;width:280px;height:280px;margin-left:-140px;border-radius:50%;background:radial-gradient(circle,rgba(245,197,66,.6),transparent 65%);opacity:0;transition:opacity .6s}
+.prize{bottom:70px;font-size:66px;line-height:1;opacity:0;transform:translateX(-50%) scale(.3)}
+.open .blid{transform:rotate(-108deg)}
+.open .glow{opacity:1}
+.open .prize{animation:pop 1.2s forwards}
+.shake .bbase,.shake .blid{animation:shk .12s infinite}
+@keyframes shk{0%,100%{translate:0 0;rotate:0deg}25%{translate:-4px 0;rotate:-2deg}75%{translate:4px 0;rotate:2deg}}
+@keyframes pop{0%{opacity:0;transform:translateX(-50%) translateY(0) scale(.3)}60%{opacity:1;transform:translateX(-50%) translateY(-100px) scale(1.25)}100%{opacity:1;transform:translateX(-50%) translateY(-84px) scale(1)}}
+#bname{min-height:48px;margin-top:6px;padding:0 16px;color:var(--text);font-weight:600;text-align:center}
+#bok{display:none;margin:0 auto;min-width:160px}
+@media (prefers-reduced-motion:reduce){.shake .bbase,.shake .blid{animation:none}}
 </style>
 </head>
 <body>
 <header>
   <h1>Гра</h1>
-  <div class="bal"><div class="chip w">W <b id="hw">0</b></div><div class="chip d">D <b id="hd">0</b></div></div>
+  <div class="bal"><div class="chip w">W <b id="hw">0</b> +</div><div class="chip d">D <b id="hd">0</b></div></div>
 </header>
 
 <main>
@@ -112,7 +134,7 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
       <div class="row"><span>Рівень</span><b id="lvl">1</b></div>
       <div class="row"><span>Сторона</span><b id="team">—</b></div>
       <div class="coins">
-        <div class="coin w"><span>W coins</span><b id="pw">0</b></div>
+        <div class="coin w"><span>W coins · поповнити ＋</span><b id="pw">0</b></div>
         <div class="coin d"><span>D coins</span><b id="pd">0</b></div>
       </div>
       <div class="promo">
@@ -149,6 +171,18 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
   <button data-p="shop-p"><i>🛒</i>Магазин</button>
   <button data-p="roulette-p"><i>🎰</i>Рулетка</button>
 </nav>
+<div id="topup" class="ov"><div class="card sheet">
+  <b>Поповнення W coins</b>
+  <p class="center">2 ⭐ зірки Telegram = 1 W coin</p>
+  <input id="tw" type="number" inputmode="numeric" min="1" max="5000" placeholder="Скільки W coins поповнити?">
+  <p id="tcost" class="center"></p>
+  <button id="tgo">Поповнити</button>
+  <button id="tx" class="ghost">Закрити</button>
+</div></div>
+<div id="boxfx" class="ov"><div style="text-align:center">
+  <div class="stage2"><div class="glow"></div><div class="prize" id="bprize"></div><div class="bbase"></div><div class="blid"></div></div>
+  <p id="bname"></p><button id="bok">Забрати</button>
+</div></div>
 <div id="toast"></div>
 
 <script>
@@ -250,8 +284,20 @@ function hitUI(){
   bt.textContent=left>0?'Вдарити через '+fmt(left):'Вдарити';
 }
 setInterval(hitUI,1000);
+const emo=id=>ALL[id].e||'🥊';
+function boxAnim(p){
+  return new Promise(res=>{
+    const o=$('#boxfx');o.className='ov on shake';
+    $('#bprize').textContent=emo(p.id);$('#bname').textContent='';$('#bok').style.display='none';
+    setTimeout(()=>{o.classList.remove('shake');o.classList.add('open')},1400);
+    setTimeout(()=>{$('#bname').textContent=p.text;$('#bok').style.display='block'},2700);
+    $('#bok').onclick=()=>{o.className='ov';res()};
+  });
+}
 async function openCase(){
-  try{const j=await api('/api/case',{id:'bronze'});ST=j;paint();toast(j.prize.text,3500)}catch(e){toast(e.message)}
+  if(spinning)return;spinning=true;
+  try{const j=await api('/api/case',{id:'bronze'});await boxAnim(j.prize);ST=j}catch(e){toast(e.message)}
+  spinning=false;if(ST)paint();
 }
 const SHOP=[['blue',25],['green',25]];
 const pxw=n=>n===1?'клітинка':n<5?'клітинки':'клітинок';
@@ -275,46 +321,4 @@ $('#spin').onclick=async()=>{
   if(spinning)return;spinning=true;spinUI();
   try{
     const j=await api('/api/spin',{}),i=SEG.findIndex(s=>s.id===j.prize.id);
-    rot=(Math.floor(rot/360)+6)*360-(i+.5)*72;$('#wg').style.transform=`rotate(${rot}deg)`;
-    await new Promise(r=>setTimeout(r,4200));
-    ST=j;spinning=false;paint();toast(j.prize.text);
-  }catch(e){spinning=false;toast(e.message);spinUI()}
-};
-function inv(){
-  const u=ST&&ST.user,el=$('#inv');if(!u)return;
-  el.innerHTML=u.owned.length?u.owned.map(id=>{const i=ALL[id],on=u.equipped===id;return `<div class="inv-row">${icon(id)}<b>${i.name}<small>${dl(id)} · 1 удар на ${i.cd/60} хв</small></b><button data-id="${id}" ${on?'disabled':''}>${on?'Одягнено':'Одягнути'}</button></div>`}).join(''):'<p class="center">Тут поки порожньо. Купи рукавиці в магазині або крути рулетку.</p>';
-  $$('#inv button').forEach(b=>b.onclick=()=>act('/api/equip',{id:b.dataset.id},'Предмет змінено'));
-}
-function shop(){
-  const own=ST?ST.user.owned:[];
-  let t=SHOP.map(([id,p])=>{const i=ALL[id];return `<div class="card item">${icon(id)}<b>${i.name}</b><div class="price d">${p} D coins</div><small class="center">${dl(id)} · 1 удар на ${i.cd/60} хв</small><button data-id="${id}" ${own.includes(id)?'disabled':''}>${own.includes(id)?'Куплено':'Купити'}</button></div>`}).join('');
-  t+=`<div class="card item" style="grid-column:1/-1"><span class="e">📦</span><b>Кейс Бронза</b><div class="price w">20 W coins</div><div class="chances" style="width:100%">${CASE.map(([id,p])=>`<div><span>${ALL[id].e||'🥊'} ${ALL[id].name} (${dl(id)})</span><b>${p}%</b></div>`).join('')}</div><button id="case">Відкрити кейс</button></div>`;
-  $('#shop').innerHTML=t;
-  $$('#shop button[data-id]').forEach(b=>b.onclick=()=>act('/api/buy',{id:b.dataset.id},'Куплено'));
-  $('#case').onclick=openCase;
-}
-$('#pbtn').onclick=async()=>{if(await act('/api/promo',{code:$('#pin').value},'Промокод активовано'))$('#pin').value=''};
-
-function paint(){
-  const u=ST.user,b=ST.battle;W=b.w;H=b.h;
-  ['hw','pw'].forEach(i=>$('#'+i).textContent=u.w);
-  ['hd','pd'].forEach(i=>$('#'+i).textContent=u.d);
-  $('#uid').textContent=u.id;$('#nick').textContent=u.name;$('#lvl').textContent=u.level;
-  $('#team').textContent=u.team?(u.team==='b'?'Синя':'Червона'):'—';
-  const key=b.px+(u.team||'');if(key!==lastPx){lastPx=key;draw(b.px,u.team)}
-  const nb=b.px.split('b').length-1,pb=nb/b.px.length*100;
-  $('#sb').style.width=pb+'%';$('#sr').style.width=(100-pb)+'%';$('#pbl').textContent='Сині '+pb.toFixed(1)+'%';$('#prl').textContent='Червоні '+(100-pb).toFixed(1)+'%';
-  T={running:b.running,finished:b.finished,left:b.remaining,at:Date.now()};paintTimer();
-  $('#pick').classList.toggle('on',b.running&&!u.team);
-  const side=u.team==='b'?'синіх':'червоних';
-  $('#status').textContent=b.running?(u.team?'Ти за '+side+'. Світліші клітинки — лінія фронту. Обери ціль: приціл покаже зону удару. Потім натисни «Вдарити».':''):
-    b.finished?(b.winner==='b'?'Битва закінчилась: перемогли сині.':b.winner==='r'?'Битва закінчилась: перемогли червоні.':'Битва закінчилась унічию.'):
-    'Битва ще не почалась. Чекай запуску від адміністратора.';
-  HL={left:u.hit_left,at:Date.now()};mark();hitUI();
-  SP={left:u.spin_left,at:Date.now()};
-  shop();inv();spinUI();
-}
-shop();inv();wheel();apply();refresh();
-</script>
-</body>
-                                        </html>
+    rot=(Math.floor(rot/360)+6)*360-(i+.5)*72;$('#wg')                     </html>
