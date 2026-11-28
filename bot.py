@@ -23,15 +23,29 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 ADMIN_ID = 7660211311          # тільки він запускає битву
 W = H = 64                     # розмір піксельної карти
-HIT_COOLDOWN = 1.0             # пауза між ударами, секунд
 ITEMS = {"blue": ("d", 25), "green": ("d", 25)}     # що продається в магазині: (валюта, ціна)
-POWER = {"blue": 2, "green": 2, "red": 3, "bat": 5, "air": 15}   # скільки пікселів б'є предмет (без предмета 1)
+POWER = {None: (1, 1), "blue": (2, 2), "green": (2, 2), "red": (3, 3), "bat": (5, 5), "air": (15, 15),
+         "knife": (10, 15), "bgloves": (5, 10), "stone": (3, 7), "board": (1, 5), "stick": (2, 2)}   # клітинок за удар (мін, макс)
+COOLDOWN = {None: 120, "blue": 120, "green": 120, "red": 120, "bgloves": 120, "bat": 300, "air": 900,
+            "knife": 600, "stone": 180, "board": 180, "stick": 120}   # пауза між ударами, секунд
 ITEM_NAMES = {"blue": "Сині рукавиці", "green": "Зелені рукавиці", "red": "Червоні рукавиці",
-              "bat": "Біта", "air": "Пневматична зброя"}
+              "bat": "Біта", "air": "Пневматична зброя", "knife": "Бронзовий ніж",
+              "bgloves": "Бронзові рукавиці", "stone": "Камінь", "board": "Дошка", "stick": "Палка"}
+
+
+def aim_of(item):
+    """Радіус прицілу в клітинках = середня сила удару (камінь 3-7 -> +-5)."""
+    lo, hi = POWER.get(item, (1, 1))
+    return int((lo + hi) / 2 + 0.5)
+
+
 PRIZES = [("red", 14.99), ("bat", 15), ("air", 0.01), ("d2", 40), ("d1", 30)]   # рулетка, шанси в %
 SPIN_COOLDOWN = 24 * 3600      # рулетка раз на 24 години
 DUP_BONUS_D = 2                # якщо предмет з рулетки вже є, замість нього стільки D coins
 rng = random.SystemRandom()
+CASES = {"bronze": {"cur": "w", "price": 20,
+                    "drops": [("knife", 0.01), ("bgloves", 0.01), ("stone", 25), ("board", 35), ("stick", 39.98)]}}
+PRIZE_ON_TIME_WIN = True       # приз переможцям і тоді, коли битва закінчилась за часом
 PROMOS = {"start": {"w": 0, "d": 50}}
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
@@ -74,14 +88,15 @@ def fresh_pixels():
 
 
 users = {}
-last_hit = {}
-battle = {"id": 0, "end": 0.0, "total": 0, "px": fresh_pixels(), "teams": {}}
+battle = {"id": 0, "end": 0.0, "total": 0, "px": fresh_pixels(), "teams": {}, "cd": {}, "over": False, "winner": None}
 
 if DB_URL:
     db("CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT)")
     for k, v in db("SELECT key, value FROM kv"):
         if k == "battle":
             battle = json.loads(v)
+            battle.setdefault("cd", {})
+            battle.setdefault("over", time.time() >= battle["end"])
         elif k.startswith("user:"):
             users[int(k[5:])] = json.loads(v)
     print("База підключена, гравців:", len(users))
@@ -138,10 +153,12 @@ def state_for(u):
         "user": {"id": u["id"], "name": u["name"], "w": u["w"], "d": u["d"],
                  "level": u["level"], "owned": u["owned"], "equipped": equipped_of(u),
                  "spin_left": max(0, int(SPIN_COOLDOWN - (now - u.get("spin_at", 0)))),
+                 "free_spins": u.get("free_spins", 0), "aim": aim_of(equipped_of(u)),
+                 "hit_left": int(max(0, battle.get("cd", {}).get(str(u["id"]), 0) - now) + 0.999),
                  "team": battle["teams"].get(str(u["id"]))},
         "battle": {"id": battle["id"], "running": left > 0, "remaining": left,
                    "finished": battle["total"] > 0 and left == 0, "total": battle["total"],
-                   "w": W, "h": H, "px": battle["px"]},
+                   "w": W, "h": H, "px": battle["px"], "winner": battle.get("winner")},
     }
 
 
@@ -163,53 +180,134 @@ def hit(u, d, now, running):
         raise ApiError("Битва зараз не йде")
     if not team:
         raise ApiError("Спершу обери сторону")
-    if now - last_hit.get(u["id"], 0) < HIT_COOLDOWN:
-        raise ApiError("Не так швидко")
+    wait = battle.setdefault("cd", {}).get(str(u["id"]), 0) - now
+    if wait > 0:
+        m, sec = divmod(int(wait + 0.999), 60)
+        raise ApiError(f"Зачекай ще {m}:{sec:02d} до наступного удару")
     try:
         x, y = int(d["x"]), int(d["y"])
     except (KeyError, TypeError, ValueError):
-        raise ApiError("Обери піксель на карті")
+        raise ApiError("Обери ціль на карті")
     if not (0 <= x < W and 0 <= y < H):
-        raise ApiError("Обери піксель на карті")
+        raise ApiError("Обери ціль на карті")
+    item = equipped_of(u)
+    lo, hi = POWER.get(item, (1, 1))
+    n, r = rng.randint(lo, hi), aim_of(item)
     px = list(battle["px"])
-    start = y * W + x
-    if px[start] == team:
-        raise ApiError("Це твоя територія, обери ворожу")
-    if not any(px[j] == team for j in nbrs(start)):
-        raise ApiError("Бити можна тільки по лінії фронту, обери світліший піксель")
-    dmg = POWER.get(equipped_of(u), 1)
-    queue, seen, taken = deque([start]), {start}, []
-    while queue and len(taken) < dmg:       # удар розходиться від вибраного пікселя по ворожих
+    area = {yy * W + xx for yy in range(max(0, y - r), min(H, y + r + 1))
+            for xx in range(max(0, x - r), min(W, x + r + 1))}      # зона прицілу
+    front = [i for i in area if px[i] != team and any(px[j] == team for j in nbrs(i))]
+    if not front:
+        raise ApiError("У прицілі немає лінії фронту, наведи ближче до ворожої межі")
+    rng.shuffle(front)
+    queue, seen, taken = deque(front), set(front), []
+    while queue and len(taken) < n:      # беремо ворожі клітинки від лінії фронту вглиб прицілу
         i = queue.popleft()
         taken.append(i)
         for j in nbrs(i):
-            if j not in seen and px[j] != team:
+            if j in area and j not in seen and px[j] != team:
                 seen.add(j)
                 queue.append(j)
     for i in taken:
         px[i] = team
     battle["px"] = "".join(px)
-    last_hit[u["id"]] = now
+    battle["cd"][str(u["id"])] = now + COOLDOWN.get(item, 120)
     put("battle", battle)
+    check_battle()
+
+
+
+def award(u, pid):
+    if pid in u["owned"]:
+        u["d"] += DUP_BONUS_D
+        return f"{ITEM_NAMES[pid]} уже є, тому тримай {DUP_BONUS_D} D coins"
+    give(u, pid)
+    return f"Ти виграв: {ITEM_NAMES[pid]}!"
 
 
 def spin(u, now):
-    if now - u.get("spin_at", 0) < SPIN_COOLDOWN:
+    if u.get("free_spins", 0) > 0:        # безкоштовна спроба за перемогу
+        u["free_spins"] -= 1
+    elif now - u.get("spin_at", 0) < SPIN_COOLDOWN:
         raise ApiError("Рулетку можна крутити раз на 24 години")
+    else:
+        u["spin_at"] = now
     pid = rng.choices([p for p, _ in PRIZES], [w for _, w in PRIZES])[0]
-    u["spin_at"] = now
     if pid in ("d1", "d2"):
         n = int(pid[1])
         u["d"] += n
         text = f"Ти виграв {n} D coins"
-    elif pid in u["owned"]:
-        u["d"] += DUP_BONUS_D
-        text = f"{ITEM_NAMES[pid]} уже є, тому тримай {DUP_BONUS_D} D coins"
     else:
-        give(u, pid)
-        text = f"Ти виграв: {ITEM_NAMES[pid]}!"
+        text = award(u, pid)
     put(f"user:{u['id']}", u)
     return {"id": pid, "text": text}
+
+
+def open_case(u, case):
+    drops = case["drops"]
+    pid = rng.choices([p for p, _ in drops], [w for _, w in drops])[0]
+    text = award(u, pid)
+    put(f"user:{u['id']}", u)
+    return {"id": pid, "text": text}
+
+
+def notify_all(text):
+    for uid in list(users):
+        try:
+            bot.send_message(uid, text)
+        except Exception:
+            pass
+        time.sleep(0.05)
+
+
+def finish(reason):
+    """Підсумок битви: переможець за кількістю землі, приз і повідомлення всім."""
+    battle["over"] = True
+    px = battle["px"]
+    nb, total = px.count("b"), len(px)
+    pb = nb / total * 100
+    winner = "b" if nb * 2 > total else "r" if nb * 2 < total else None
+    battle["winner"], battle["reason"] = winner, reason
+    won = {"b": "сині", "r": "червоні"}.get(winner)
+    prize = winner and (reason == "all" or PRIZE_ON_TIME_WIN)
+    if prize:
+        for uid, t in battle["teams"].items():
+            if t == winner and int(uid) in users:
+                w = users[int(uid)]
+                w["free_spins"] = w.get("free_spins", 0) + 1
+                put(f"user:{uid}", w)
+    put("battle", battle)
+    num = battle["id"]
+    if not winner:
+        text = f"⏱ Битву №{num} завершено: нічия, {pb:.1f}% на {100 - pb:.1f}%."
+    elif reason == "all":
+        text = f"🏆 Битву №{num} виграли {won}: вони захопили всю територію! Переможці отримали 1 безкоштовну спробу рулетки."
+    else:
+        text = (f"⏱ Час вийшов! У битві №{num} перемогли {won}: сині {pb:.1f}%, червоні {100 - pb:.1f}%."
+                + (" Переможці отримали 1 безкоштовну спробу рулетки." if prize else ""))
+    threading.Thread(target=notify_all, args=(text,), daemon=True).start()
+
+
+def check_battle():
+    """Час вийшов або одна команда захопила все: завершуємо битву."""
+    if battle["total"] == 0 or battle.get("over"):
+        return
+    nb, now = battle["px"].count("b"), time.time()
+    if nb == 0 or nb == len(battle["px"]):
+        battle["end"] = min(battle["end"], now)     # таймер зупиняється
+        finish("all")
+    elif now >= battle["end"]:
+        finish("time")
+
+
+def watcher():
+    while True:
+        time.sleep(1)
+        try:
+            with lock:
+                check_battle()
+        except Exception as e:
+            print("Помилка перевірки битви:", e)
 
 
 def route(path, u, d):
@@ -244,6 +342,14 @@ def route(path, u, d):
         put(f"user:{u['id']}", u)
     elif path == "/api/spin":
         prize = spin(u, now)
+    elif path == "/api/case":
+        case = CASES.get(d.get("id"))
+        if not case:
+            raise ApiError("Такого кейса немає")
+        if u[case["cur"]] < case["price"]:
+            raise ApiError("Не вистачає " + case["cur"].upper() + " coins")
+        u[case["cur"]] -= case["price"]
+        prize = open_case(u, case)
     elif path == "/api/promo":
         code = str(d.get("code", "")).strip().lstrip("#").lower()
         p = PROMOS.get(code)
@@ -344,8 +450,7 @@ def on_timer(message):
     total = int(minutes * 60)
     with lock:
         battle = {"id": battle["id"] + 1, "end": time.time() + total, "total": total,
-                  "px": fresh_pixels(), "teams": {}}
-        last_hit.clear()
+                  "px": fresh_pixels(), "teams": {}, "cd": {}, "over": False, "winner": None}
         put("battle", battle)
     bot.reply_to(message, f"⚔️ Битву №{battle['id']} розпочато на {minutes:g} хв.")
 
@@ -355,8 +460,9 @@ def on_timer_stop(message):
     if message.from_user.id != ADMIN_ID:
         return
     with lock:
-        battle["end"] = time.time()
-        put("battle", battle)
+        if battle["total"] > 0 and not battle.get("over"):
+            battle["end"] = time.time()
+            finish("time")
     bot.reply_to(message, "⏹ Битву завершено.")
 
 
@@ -379,5 +485,6 @@ def run_bot():
 
 if __name__ == "__main__":
     threading.Thread(target=run_bot, daemon=True).start()
+    threading.Thread(target=watcher, daemon=True).start()
     print("Сервер на порту", PORT)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
