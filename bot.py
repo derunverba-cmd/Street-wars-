@@ -5,9 +5,11 @@ import hashlib
 import hmac
 import json
 import os
+import random
 import threading
 import time
 import urllib.parse
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import psycopg2
@@ -22,8 +24,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ADMIN_ID = 7660211311          # тільки він запускає битву
 W = H = 64                     # розмір піксельної карти
 HIT_COOLDOWN = 1.0             # пауза між ударами, секунд
-ITEMS = {"blue": ("w", 100), "green": ("w", 100)}   # рукавиці: (валюта, ціна)
-PROMOS = {"test": {"w": 150, "d": 0}}               # пробний код, видали перед запуском
+ITEMS = {"blue": ("d", 25), "green": ("d", 25)}     # що продається в магазині: (валюта, ціна)
+POWER = {"blue": 2, "green": 2, "red": 3, "bat": 5, "air": 15}   # скільки пікселів б'є предмет (без предмета 1)
+ITEM_NAMES = {"blue": "Сині рукавиці", "green": "Зелені рукавиці", "red": "Червоні рукавиці",
+              "bat": "Біта", "air": "Пневматична зброя"}
+PRIZES = [("red", 14.99), ("bat", 15), ("air", 0.01), ("d2", 40), ("d1", 30)]   # рулетка, шанси в %
+SPIN_COOLDOWN = 24 * 3600      # рулетка раз на 24 години
+DUP_BONUS_D = 2                # якщо предмет з рулетки вже є, замість нього стільки D coins
+rng = random.SystemRandom()
+PROMOS = {"start": {"w": 0, "d": 50}}
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 lock = threading.RLock()
@@ -109,16 +118,43 @@ def get_user(tu):
     return u
 
 
+def equipped_of(u):
+    eq = u.get("equipped")
+    if eq in u["owned"]:
+        return eq
+    return u["owned"][0] if u["owned"] else None
+
+
+def give(u, item):
+    u["owned"].append(item)
+    if not u.get("equipped"):
+        u["equipped"] = item
+
+
 def state_for(u):
-    left = max(0, int(battle["end"] - time.time()))
+    now = time.time()
+    left = max(0, int(battle["end"] - now))
     return {
         "user": {"id": u["id"], "name": u["name"], "w": u["w"], "d": u["d"],
-                 "level": u["level"], "owned": u["owned"],
+                 "level": u["level"], "owned": u["owned"], "equipped": equipped_of(u),
+                 "spin_left": max(0, int(SPIN_COOLDOWN - (now - u.get("spin_at", 0)))),
                  "team": battle["teams"].get(str(u["id"]))},
         "battle": {"id": battle["id"], "running": left > 0, "remaining": left,
                    "finished": battle["total"] > 0 and left == 0, "total": battle["total"],
                    "w": W, "h": H, "px": battle["px"]},
     }
+
+
+def nbrs(i):
+    x, y = i % W, i // W
+    if x > 0:
+        yield i - 1
+    if x < W - 1:
+        yield i + 1
+    if y > 0:
+        yield i - W
+    if y < H - 1:
+        yield i + W
 
 
 def hit(u, d, now, running):
@@ -136,24 +172,50 @@ def hit(u, d, now, running):
     if not (0 <= x < W and 0 <= y < H):
         raise ApiError("Обери піксель на карті")
     px = list(battle["px"])
-    if px[y * W + x] == team:
+    start = y * W + x
+    if px[start] == team:
         raise ApiError("Це твоя територія, обери ворожу")
-    dmg = 2 if ("blue" in u["owned"] or "green" in u["owned"]) else 1   # рукавиці = 2 пікселі
-    hits = [(x, y)]
-    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        nx, ny = x + dx, y + dy
-        if len(hits) < dmg and 0 <= nx < W and 0 <= ny < H and px[ny * W + nx] != team:
-            hits.append((nx, ny))
-    for hx, hy in hits:
-        px[hy * W + hx] = team
+    if not any(px[j] == team for j in nbrs(start)):
+        raise ApiError("Бити можна тільки по лінії фронту, обери світліший піксель")
+    dmg = POWER.get(equipped_of(u), 1)
+    queue, seen, taken = deque([start]), {start}, []
+    while queue and len(taken) < dmg:       # удар розходиться від вибраного пікселя по ворожих
+        i = queue.popleft()
+        taken.append(i)
+        for j in nbrs(i):
+            if j not in seen and px[j] != team:
+                seen.add(j)
+                queue.append(j)
+    for i in taken:
+        px[i] = team
     battle["px"] = "".join(px)
     last_hit[u["id"]] = now
     put("battle", battle)
 
 
+def spin(u, now):
+    if now - u.get("spin_at", 0) < SPIN_COOLDOWN:
+        raise ApiError("Рулетку можна крутити раз на 24 години")
+    pid = rng.choices([p for p, _ in PRIZES], [w for _, w in PRIZES])[0]
+    u["spin_at"] = now
+    if pid in ("d1", "d2"):
+        n = int(pid[1])
+        u["d"] += n
+        text = f"Ти виграв {n} D coins"
+    elif pid in u["owned"]:
+        u["d"] += DUP_BONUS_D
+        text = f"{ITEM_NAMES[pid]} уже є, тому тримай {DUP_BONUS_D} D coins"
+    else:
+        give(u, pid)
+        text = f"Ти виграв: {ITEM_NAMES[pid]}!"
+    put(f"user:{u['id']}", u)
+    return {"id": pid, "text": text}
+
+
 def route(path, u, d):
     now = time.time()
     running = now < battle["end"]
+    prize = None
     if path == "/api/team":
         if not running:
             raise ApiError("Битва зараз не йде")
@@ -173,8 +235,15 @@ def route(path, u, d):
         if u[cur] < price:
             raise ApiError("Не вистачає " + cur.upper() + " coins")
         u[cur] -= price
-        u["owned"].append(d["id"])
+        give(u, d["id"])
         put(f"user:{u['id']}", u)
+    elif path == "/api/equip":
+        if d.get("id") not in u["owned"]:
+            raise ApiError("Цього предмета в тебе немає")
+        u["equipped"] = d["id"]
+        put(f"user:{u['id']}", u)
+    elif path == "/api/spin":
+        prize = spin(u, now)
     elif path == "/api/promo":
         code = str(d.get("code", "")).strip().lstrip("#").lower()
         p = PROMOS.get(code)
@@ -188,7 +257,10 @@ def route(path, u, d):
         put(f"user:{u['id']}", u)
     elif path != "/api/state":
         raise ApiError("Невідома дія")
-    return state_for(u)
+    out = state_for(u)
+    if prize:
+        out["prize"] = prize
+    return out
 
 
 class Handler(BaseHTTPRequestHandler):
