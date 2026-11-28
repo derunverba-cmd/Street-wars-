@@ -78,6 +78,9 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 .chances{margin-top:14px}
 .chances div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
 .chances div:last-child{border:0}
+#mk{background:rgba(255,255,255,.14)}
+#pct{display:flex;justify-content:space-between;font-weight:600;font-size:14px;margin-top:6px}
+#pbl{color:#7fa2ff}#prl{color:#ff8f87}
 </style>
 </head>
 <body>
@@ -96,6 +99,7 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
         <button id="pb" style="background:#3c64c8">Синя</button><button id="pr" style="background:#c4443f">Червона</button></div></div>
     </div>
     <div id="score"><div id="sb"></div><div id="sr"></div></div>
+    <div id="pct"><span id="pbl"></span><span id="prl"></span></div>
     <p class="hint" id="status"></p>
     <button id="hit" disabled>Вдарити</button>
   </section>
@@ -155,7 +159,7 @@ const INIT=(tg&&tg.initData)||'';
 let ST=null,sel=null,W=64,H=64,lastPx='',T={running:false,finished:false,left:0,at:0};
 
 let tt;
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1800)}
+function toast(m,ms=1800){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),ms)}
 async function api(path,body){
   const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Init-Data':INIT,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store'});
   const j=await r.json().catch(()=>({}));
@@ -194,9 +198,13 @@ vp.addEventListener('pointerup',up);vp.addEventListener('pointercancel',up);
 function pick(e){
   const r=cv.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);
   if(x<0||y<0||x>=W||y>=H)return;
-  sel=[x,y];mark();if(ST)$('#hit').disabled=!(ST.battle.running&&ST.user.team);
+  sel=[x,y];mark();hitUI();
 }
-function mark(){const m=$('#mk');if(!sel){m.style.display='none';return}m.style.display='block';m.style.left=sel[0]/W*100+'%';m.style.top=sel[1]/H*100+'%';m.style.width=m.style.height=100/W+'%'}
+function mark(){
+  const m=$('#mk');if(!sel){m.style.display='none';return}
+  const r=ST?ST.user.aim:1,k=2*r+1;
+  m.style.display='block';m.style.left=(sel[0]-r)/W*100+'%';m.style.top=(sel[1]-r)/H*100+'%';m.style.width=m.style.height=k/W*100+'%';
+}
 function draw(px,team){
   const c=cv.getContext('2d');cv.width=W;cv.height=H;
   for(let i=0;i<px.length;i++){
@@ -215,23 +223,40 @@ function paintTimer(){
   const left=T.running?Math.max(0,T.left-Math.round((Date.now()-T.at)/1000)):0;
   $('#tv').textContent=fmt(left);
   $('#timer').classList.toggle('run',T.running&&left>0);
-  $('#tl').textContent=T.running&&left>0?'Битва іде':(T.finished||T.running?'Час вийшов':'Чекає старту');
+  $('#tl').textContent=T.running&&left>0?'Битва іде':(T.finished||T.running?'Битва завершена':'Чекає старту');
 }
 setInterval(paintTimer,1000);setInterval(refresh,3000);
 
 /* Магазин */
 const glove=(a,b)=>`<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M28 48C26 24 46 12 62 17c16 5 22 20 18 36-2 8-8 12-14 14v14H36V67c-5-4-8-10-8-19z" fill="${a}"/><path d="M28 52c-9-2-12 10-4 15 5 3 11 0 12-6z" fill="${a}"/><rect x="34" y="80" width="34" height="14" rx="4" fill="${b}"/><path d="M42 26c6-5 16-4 20 2" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linecap="round" fill="none"/></svg>`;
 const ALL={
- blue:{name:'Сині рукавиці',pow:2,g:['#3b82f6','#1e3a8a']},
- green:{name:'Зелені рукавиці',pow:2,g:['#22c55e','#14532d']},
- red:{name:'Червоні рукавиці',pow:3,g:['#ef4444','#7f1d1d']},
- bat:{name:'Біта',pow:5,e:'🏏'},
- air:{name:'Пневматична зброя',pow:15,e:'🔫'}
+ blue:{name:'Сині рукавиці',d:[2,2],cd:120,g:['#3b82f6','#1e3a8a']},
+ green:{name:'Зелені рукавиці',d:[2,2],cd:120,g:['#22c55e','#14532d']},
+ red:{name:'Червоні рукавиці',d:[3,3],cd:120,g:['#ef4444','#7f1d1d']},
+ bgloves:{name:'Бронзові рукавиці',d:[5,10],cd:120,g:['#cd7f32','#6b3e12']},
+ bat:{name:'Біта',d:[5,5],cd:300,e:'🏏'},
+ air:{name:'Пневматична зброя',d:[15,15],cd:900,e:'🔫'},
+ knife:{name:'Бронзовий ніж',d:[10,15],cd:600,e:'🔪'},
+ stone:{name:'Камінь',d:[3,7],cd:180,e:'🪨'},
+ board:{name:'Дошка',d:[1,5],cd:180,e:'🪵'},
+ stick:{name:'Палка',d:[2,2],cd:120,e:'🦯'}
 };
+const CASE=[['knife','0.01'],['bgloves','0.01'],['stone','25'],['board','35'],['stick','39.98']];
+const dl=id=>{const[a,b]=ALL[id].d;return a===b?`${a} ${pxw(a)}`:`${a}–${b} клітинок`};
+function hitUI(){
+  if(!ST)return;
+  const b=ST.battle,u=ST.user,left=Math.max(0,HL.left-Math.round((Date.now()-HL.at)/1000)),bt=$('#hit');
+  bt.disabled=!(b.running&&u.team&&sel)||left>0;
+  bt.textContent=left>0?'Вдарити через '+fmt(left):'Вдарити';
+}
+setInterval(hitUI,1000);
+async function openCase(){
+  try{const j=await api('/api/case',{id:'bronze'});ST=j;paint();toast(j.prize.text,3500)}catch(e){toast(e.message)}
+}
 const SHOP=[['blue',25],['green',25]];
-const pxw=n=>n===1?'піксель':n<5?'пікселі':'пікселів';
+const pxw=n=>n===1?'клітинка':n<5?'клітинки':'клітинок';
 const icon=id=>ALL[id].g?glove(...ALL[id].g):`<span class="e">${ALL[id].e}</span>`;
-let rot=0,spinning=false,SP={left:0,at:0};
+let rot=0,spinning=false,SP={left:0,at:0},HL={left:0,at:0};
 const SEG=[{id:'red',l:'🥊',c:'#c4443f',t:'Червоні рукавиці',p:'14.99'},{id:'bat',l:'🏏',c:'#a9742f',t:'Біта',p:'15'},{id:'air',l:'🔫',c:'#6b7280',t:'Пневматична зброя',p:'0.01'},{id:'d2',l:'2 D',c:'#2f9e8f',t:'2 D coins',p:'40'},{id:'d1',l:'1 D',c:'#3c64c8',t:'1 D coin',p:'30'}];
 function wheel(){
   let g='';
@@ -242,8 +267,8 @@ function wheel(){
 }
 function spinUI(){
   const left=ST?Math.max(0,SP.left-Math.round((Date.now()-SP.at)/1000)):0;
-  $('#spin').disabled=spinning||!ST||left>0;
-  $('#spinnote').textContent=!ST?'':left>0?'Наступна спроба через '+fmt(left):'Можна крутити!';
+  const fr=ST?ST.user.free_spins:0;$('#spin').disabled=spinning||!ST||(left>0&&!fr);
+  $('#spinnote').textContent=!ST?'':fr>0?'Безкоштовних спроб: '+fr:left>0?'Наступна спроба через '+fmt(left):'Можна крутити!';
 }
 setInterval(spinUI,1000);
 $('#spin').onclick=async()=>{
@@ -257,13 +282,16 @@ $('#spin').onclick=async()=>{
 };
 function inv(){
   const u=ST&&ST.user,el=$('#inv');if(!u)return;
-  el.innerHTML=u.owned.length?u.owned.map(id=>{const i=ALL[id],on=u.equipped===id;return `<div class="inv-row">${icon(id)}<b>${i.name}<small>${i.pow} ${pxw(i.pow)} за удар</small></b><button data-id="${id}" ${on?'disabled':''}>${on?'Одягнено':'Одягнути'}</button></div>`}).join(''):'<p class="center">Тут поки порожньо. Купи рукавиці в магазині або крути рулетку.</p>';
+  el.innerHTML=u.owned.length?u.owned.map(id=>{const i=ALL[id],on=u.equipped===id;return `<div class="inv-row">${icon(id)}<b>${i.name}<small>${dl(id)} · 1 удар на ${i.cd/60} хв</small></b><button data-id="${id}" ${on?'disabled':''}>${on?'Одягнено':'Одягнути'}</button></div>`}).join(''):'<p class="center">Тут поки порожньо. Купи рукавиці в магазині або крути рулетку.</p>';
   $$('#inv button').forEach(b=>b.onclick=()=>act('/api/equip',{id:b.dataset.id},'Предмет змінено'));
 }
 function shop(){
   const own=ST?ST.user.owned:[];
-  $('#shop').innerHTML=SHOP.map(([id,p])=>{const i=ALL[id];return `<div class="card item">${icon(id)}<b>${i.name}</b><div class="price d">${p} D coins</div><small class="center">${i.pow} ${pxw(i.pow)}</small><button data-id="${id}" ${own.includes(id)?'disabled':''}>${own.includes(id)?'Куплено':'Купити'}</button></div>`}).join('');
-  $$('#shop button').forEach(b=>b.onclick=()=>act('/api/buy',{id:b.dataset.id},'Куплено'));
+  let t=SHOP.map(([id,p])=>{const i=ALL[id];return `<div class="card item">${icon(id)}<b>${i.name}</b><div class="price d">${p} D coins</div><small class="center">${dl(id)} · 1 удар на ${i.cd/60} хв</small><button data-id="${id}" ${own.includes(id)?'disabled':''}>${own.includes(id)?'Куплено':'Купити'}</button></div>`}).join('');
+  t+=`<div class="card item" style="grid-column:1/-1"><span class="e">📦</span><b>Кейс Бронза</b><div class="price w">20 W coins</div><div class="chances" style="width:100%">${CASE.map(([id,p])=>`<div><span>${ALL[id].e||'🥊'} ${ALL[id].name} (${dl(id)})</span><b>${p}%</b></div>`).join('')}</div><button id="case">Відкрити кейс</button></div>`;
+  $('#shop').innerHTML=t;
+  $$('#shop button[data-id]').forEach(b=>b.onclick=()=>act('/api/buy',{id:b.dataset.id},'Куплено'));
+  $('#case').onclick=openCase;
 }
 $('#pbtn').onclick=async()=>{if(await act('/api/promo',{code:$('#pin').value},'Промокод активовано'))$('#pin').value=''};
 
@@ -275,18 +303,18 @@ function paint(){
   $('#team').textContent=u.team?(u.team==='b'?'Синя':'Червона'):'—';
   const key=b.px+(u.team||'');if(key!==lastPx){lastPx=key;draw(b.px,u.team)}
   const nb=b.px.split('b').length-1,pb=nb/b.px.length*100;
-  $('#sb').style.width=pb+'%';$('#sr').style.width=(100-pb)+'%';
+  $('#sb').style.width=pb+'%';$('#sr').style.width=(100-pb)+'%';$('#pbl').textContent='Сині '+pb.toFixed(1)+'%';$('#prl').textContent='Червоні '+(100-pb).toFixed(1)+'%';
   T={running:b.running,finished:b.finished,left:b.remaining,at:Date.now()};paintTimer();
   $('#pick').classList.toggle('on',b.running&&!u.team);
   const side=u.team==='b'?'синіх':'червоних';
-  $('#status').textContent=b.running?(u.team?'Ти за '+side+'. Світліші пікселі — лінія фронту. Торкнись одного з них і натисни «Вдарити».':''):
-    b.finished?(nb*2>b.px.length?'Битва закінчилась: перемогли сині.':nb*2<b.px.length?'Битва закінчилась: перемогли червоні.':'Битва закінчилась унічию.'):
+  $('#status').textContent=b.running?(u.team?'Ти за '+side+'. Світліші клітинки — лінія фронту. Обери ціль: приціл покаже зону удару. Потім натисни «Вдарити».':''):
+    b.finished?(b.winner==='b'?'Битва закінчилась: перемогли сині.':b.winner==='r'?'Битва закінчилась: перемогли червоні.':'Битва закінчилась унічию.'):
     'Битва ще не почалась. Чекай запуску від адміністратора.';
-  $('#hit').disabled=!(b.running&&u.team&&sel);
+  HL={left:u.hit_left,at:Date.now()};mark();hitUI();
   SP={left:u.spin_left,at:Date.now()};
   shop();inv();spinUI();
 }
 shop();inv();wheel();apply();refresh();
 </script>
 </body>
-    </html>
+                                        </html>
