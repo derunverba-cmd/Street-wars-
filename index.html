@@ -12,7 +12,11 @@ window.__ok=false;
 function __say(t){var s=document.getElementById('status');if(s)s.textContent=t}
 window.addEventListener('error',function(e){__say('Помилка: '+e.message)});
 window.addEventListener('unhandledrejection',function(e){__say('Помилка: '+((e.reason&&e.reason.message)||e.reason))});
-setTimeout(function(){var s=document.getElementById('status');if(!window.__ok&&s&&(!s.textContent||s.textContent==='Завантаження…'))__say('Гра не запустилась. Онови Telegram і Android System WebView.')},5000);
+setTimeout(function(){
+  var s=document.getElementById('status');
+  if(window.__ok||!s||(s.textContent&&s.textContent!=='Завантаження…'))return;
+  __say(document.getElementById('end')?'Гра не запустилась. Онови Telegram і Android System WebView.':'Файл index.html неповний: не вистачає кінця. Завантаж його на GitHub повністю.');
+},5000);
 </script>
 <style>
 :root{--bg:#12141f;--panel:#1c2033;--line:#2d3452;--text:#f3efe6;--mut:#8f97b5;--acc:#ff5a4d;--w:#f5c542;--d:#4fd8c4}
@@ -207,6 +211,7 @@ async function api(path,body){
     const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Init-Data':INIT,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:ac.signal});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||'Помилка зв’язку');
+    if(!(j&&j.user&&j.battle))throw new Error('Сервер надіслав неправильну відповідь');
     return j;
   }catch(e){if(e.name==='AbortError')throw new Error('Сервер не відповідає, спробуй за хвилину');throw e}
   finally{clearTimeout(tm)}
@@ -317,5 +322,4 @@ let rot=0,spinning=false,SP={left:0,at:0},HL={left:0,at:0};
 const SEG=[{id:'red',l:'🥊',c:'#c4443f',t:'Червоні рукавиці',p:'14.99'},{id:'bat',l:'🏏',c:'#a9742f',t:'Біта',p:'15'},{id:'air',l:'🔫',c:'#6b7280',t:'Пневматична зброя',p:'0.01'},{id:'d2',l:'2 D',c:'#2f9e8f',t:'2 D coins',p:'40'},{id:'d1',l:'1 D',c:'#3c64c8',t:'1 D coin',p:'30'}];
 function wheel(){
   let g='';
-  SEG.forEach((s,i)=>{const a=(i*72-90)*Math.PI/180,b=((i+1)*72-90)*Math.PI/180,m=(a+b)/2;
-    g+=`<path d="M100 110L${100+90*Math.cos(a)} ${110+90*Math.sin(a)}A90 90 0 0 1 ${100+90*Math.cos(b)} ${110+90*Math.sin(b)}Z" fill="${s.c}"/><text x="${100+58*Math.cos(m)}" y="${110+58*Math.sin(m                     </html>
+  SEG.forEach((s,i)=>{const a=(i*72-90)*Math.PI/180,b=((i+1)*72-90)*Mat
