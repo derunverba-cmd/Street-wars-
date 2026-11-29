@@ -552,4 +552,4 @@ if __name__ == "__main__":
     threading.Thread(target=run_bot, daemon=True).start()
     threading.Thread(target=watcher, daemon=True).start()
     size, ok = index_report()
-    print(f"index.html: {size} байт, {
+    print(f"index.html: {size} байт
