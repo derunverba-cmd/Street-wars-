@@ -45,7 +45,7 @@ CASES = {"bronze": {"cur": "w", "price": 20,
 PRIZE_ON_TIME_WIN = True       # приз переможцям і тоді, коли битва закінчилась за часом
 STARS_PER_W = 2               # скільки зірок Telegram коштує 1 W coin
 MAX_TOPUP_W = 5000             # максимум W coins за одне поповнення
-PROMOS = {"start": {"w": 0, "d": 100}}
+PROMOS = {"start": {"w": 0, "d": 100}}, "winter": {"w": 20, "d": 0}
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 lock = threading.RLock()
