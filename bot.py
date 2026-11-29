@@ -391,6 +391,17 @@ def route(path, u, d):
     return out
 
 
+def index_report():
+    """Перевіряємо, що index.html на сервері цілий (не обрізаний під час копіювання)."""
+    try:
+        with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
+            t = f.read()
+    except OSError:
+        return 0, False
+    ok = t.rstrip().endswith("</html>") and 'id="end"' in t and t.count("<script") == t.count("</script>")
+    return len(t.encode()), ok
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, code, body, ctype="application/json"):
         if not isinstance(body, bytes):
@@ -418,7 +429,8 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(HERE, "index.html"), "rb") as f:
                 return self.reply(200, f.read(), "text/html; charset=utf-8")
         if path == "/health":
-            return self.reply(200, b"ok", "text/plain")
+            size, ok = index_report()
+            return self.reply(200, f"ok index={size} bytes complete={'yes' if ok else 'NO'}".encode(), "text/plain")
         if path == "/api/state":
             return self.api(path, {})
         self.reply(404, b"Not found", "text/plain")
@@ -539,5 +551,5 @@ def run_bot():
 if __name__ == "__main__":
     threading.Thread(target=run_bot, daemon=True).start()
     threading.Thread(target=watcher, daemon=True).start()
-    print("Сервер на порту", PORT)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    size, ok = index_report()
+    print(f"index.html: {size} байт, {
