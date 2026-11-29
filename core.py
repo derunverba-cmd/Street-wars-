@@ -1,0 +1,137 @@
+# -*- coding: utf-8 -*-
+# core.py: налаштування, база даних і спільний стан гри.
+# Змінні Railway: BOT_TOKEN, PORT (8080), DATABASE_URL
+import hashlib
+import hmac
+import json
+import os
+import random
+import threading
+import time
+import urllib.parse
+
+import psycopg2
+import telebot
+
+TOKEN = os.environ["BOT_TOKEN"]
+PORT = int(os.environ.get("PORT", "8080"))
+DB_URL = os.environ.get("DATABASE_URL")
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+ADMIN_ID = 7660211311          # тільки він запускає битву
+W = H = 64                     # розмір піксельної карти
+ITEMS = {"blue": ("d", 25), "green": ("d", 25)}     # що продається в магазині: (валюта, ціна)
+POWER = {None: (1, 1), "blue": (2, 2), "green": (2, 2), "red": (3, 3), "bat": (5, 5), "air": (15, 15),
+         "knife": (10, 15), "bgloves": (5, 10), "stone": (3, 7), "board": (1, 5), "stick": (2, 2)}   # клітинок за удар (мін, макс)
+COOLDOWN = {None: 120, "blue": 120, "green": 120, "red": 120, "bgloves": 120, "bat": 300, "air": 900,
+            "knife": 600, "stone": 180, "board": 180, "stick": 120}   # пауза між ударами, секунд
+ITEM_NAMES = {"blue": "Сині рукавиці", "green": "Зелені рукавиці", "red": "Червоні рукавиці",
+              "bat": "Біта", "air": "Пневматична зброя", "knife": "Бронзовий ніж",
+              "bgloves": "Бронзові рукавиці", "stone": "Камінь", "board": "Дошка", "stick": "Палка"}
+
+
+def aim_of(item):
+    """Радіус прицілу в клітинках = середня сила удару (камінь 3-7 -> +-5)."""
+    lo, hi = POWER.get(item, (1, 1))
+    return int((lo + hi) / 2 + 0.5)
+
+
+PRIZES = [("red", 14.99), ("bat", 15), ("air", 0.01), ("d2", 40), ("d1", 30)]   # рулетка, шанси в %
+SPIN_COOLDOWN = 24 * 3600      # рулетка раз на 24 години
+DUP_BONUS_D = 2                # якщо предмет з рулетки вже є, замість нього стільки D coins
+rng = random.SystemRandom()
+CASES = {"bronze": {"cur": "w", "price": 20,
+                    "drops": [("knife", 0.01), ("bgloves", 0.01), ("stone", 25), ("board", 35), ("stick", 39.98)]}}
+PRIZE_ON_TIME_WIN = True       # приз переможцям і тоді, коли битва закінчилась за часом
+STARS_PER_W = 2               # скільки зірок Telegram коштує 1 W coin
+MAX_TOPUP_W = 5000             # максимум W coins за одне поповнення
+PROMOS = {"start": {"w": 0, "d": 100}}
+
+bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
+lock = threading.RLock()
+
+
+class ApiError(Exception):
+    pass
+
+
+# ---------- збереження (PostgreSQL) ----------
+_conn = None
+
+
+def db(sql, params=()):
+    global _conn
+    if not DB_URL:
+        return []
+    for attempt in (1, 2):
+        try:
+            if _conn is None or _conn.closed:
+                _conn = psycopg2.connect(DB_URL, connect_timeout=5, keepalives=1, keepalives_idle=30,
+                                 keepalives_interval=10, keepalives_count=3,
+                                 options="-c statement_timeout=8000")
+                _conn.autocommit = True
+            with _conn.cursor() as cur:
+                cur.execute(sql, params)
+                return cur.fetchall() if cur.description else []
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            _conn = None
+            if attempt == 2:
+                raise
+
+
+def put(key, val):
+    db("INSERT INTO kv(key, value) VALUES(%s, %s) "
+       "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", (key, json.dumps(val)))
+
+
+def fresh_pixels():
+    return "".join("b" if x < W // 2 else "r" for _ in range(H) for x in range(W))
+
+
+users = {}
+paid_ids = set()               # вже зараховані платежі, щоб не нарахувати двічі
+battle = {"id": 0, "end": 0.0, "total": 0, "px": fresh_pixels(), "teams": {}, "cd": {}, "over": False, "winner": None}
+
+if DB_URL:
+    db("CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT)")
+    for k, v in db("SELECT key, value FROM kv"):
+        if k == "battle":
+            battle = json.loads(v)
+            battle.setdefault("cd", {})
+            battle.setdefault("over", time.time() >= battle["end"])
+        elif k.startswith("pay:"):
+            paid_ids.add(k[4:])
+        elif k.startswith("user:"):
+            users[int(k[5:])] = json.loads(v)
+    print("База підключена, гравців:", len(users))
+else:
+    print("УВАГА: DATABASE_URL не задано, дані не зберігаються після перезапуску")
+
+
+# ---------- перевірка, що запит прийшов із Telegram ----------
+def check_init(init):
+    try:
+        d = dict(urllib.parse.parse_qsl(init, keep_blank_values=True))
+        got = d.pop("hash")
+        text = "\n".join(f"{k}={d[k]}" for k in sorted(d))
+        key = hmac.new(b"WebAppData", TOKEN.encode(), hashlib.sha256).digest()
+        want = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(want, got) or time.time() - int(d["auth_date"]) > 86400:
+            return None
+        return json.loads(d["user"])
+    except Exception:
+        return None
+
+
+def get_user(tu):
+    uid = tu["id"]
+    name = "@" + tu["username"] if tu.get("username") else tu.get("first_name", "Гравець")
+    u = users.get(uid)
+    if not u:
+        u = {"id": uid, "name": name, "w": 0, "d": 0, "level": 1, "owned": [], "used": []}
+        users[uid] = u
+        put(f"user:{uid}", u)
+    elif u["name"] != name:
+        u["name"] = name
+        put(f"user:{uid}", u)
+    return u
