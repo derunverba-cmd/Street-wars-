@@ -46,37 +46,27 @@ vp.addEventListener('pointermove',e=>{
 });
 const up=e=>{if(!P.has(e.pointerId))return;P.delete(e.pointerId);last=null;if(e.type==='pointerup'&&moved<8&&P.size===0)pick(e)};
 vp.addEventListener('pointerup',up);vp.addEventListener('pointercancel',up);
+let RW=64,RH=64,reg=null,mask='',chosen=null,rl=0;
+function setRegion(r){
+  reg=r.id;RW=r.w;RH=r.h;mask=r.mask;sel=null;mark();
+  pan.style.aspectRatio=RW+'/'+RH;pan.style.width=RW>=RH?'100%':(RW/RH*100)+'%';
+  z=1;tx=0;ty=0;apply();
+  const c=cv.getContext('2d');cv.width=RW;cv.height=RH;c.fillStyle='#46607f';
+  for(let i=0;i<mask.length;i++)if(mask[i]==='1')c.fillRect(i%RW,(i/RW)|0,1,1);
+}
 function pick(e){
-  const r=cv.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);
-  if(x<0||y<0||x>=W||y>=H)return;
-  sel=[x,y];mark();hitUI();
+  const r=cv.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*RW),y=Math.floor((e.clientY-r.top)/r.height*RH);
+  if(x<0||y<0||x>=RW||y>=RH||mask[y*RW+x]!=='1')return;
+  sel=[x,y];mark();
 }
 function mark(){
   const m=$('#mk');if(!sel){m.style.display='none';return}
-  const r=ST?ST.user.aim:1,k=2*r+1;
-  m.style.display='block';m.style.left=(sel[0]-r)/W*100+'%';m.style.top=(sel[1]-r)/H*100+'%';m.style.width=m.style.height=k/W*100+'%';
+  m.style.display='block';m.style.left=sel[0]/RW*100+'%';m.style.top=sel[1]/RH*100+'%';m.style.width=100/RW+'%';m.style.height=100/RH+'%';
 }
-function draw(px,team){
-  const c=cv.getContext('2d');cv.width=W;cv.height=H;
-  for(let i=0;i<px.length;i++){
-    const x=i%W,y=(i/W)|0,p=px[i];let col=p==='b'?'#3c64c8':'#c4443f';
-    if(team&&p!==team&&((x>0&&px[i-1]===team)||(x<W-1&&px[i+1]===team)||(y>0&&px[i-W]===team)||(y<H-1&&px[i+W]===team)))col=p==='b'?'#7fa2ff':'#ff8f87';
-    c.fillStyle=col;c.fillRect(x,y,1,1);
-  }
-}
-$('#hit').onclick=async()=>{if(!sel)return;$('#hit').disabled=true;if(await act('/api/hit',{x:sel[0],y:sel[1]})){sel=null;mark()}paint()};
-$('#pb').onclick=()=>act('/api/team',{team:'b'});
-$('#pr').onclick=()=>act('/api/team',{team:'r'});
 
 /* Таймер: відлік іде на сервері, усі бачать те саме */
 const fmt=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60),c=s%60,p=n=>String(n).padStart(2,'0');return(h?h+':':'')+p(m)+':'+p(c)};
-function paintTimer(){
-  const left=T.running?Math.max(0,T.left-Math.round((Date.now()-T.at)/1000)):0;
-  $('#tv').textContent=fmt(left);
-  $('#timer').classList.toggle('run',T.running&&left>0);
-  $('#tl').textContent=T.running&&left>0?'Битва іде':(T.finished||T.running?'Битва завершена':'Чекає старту');
-}
-setInterval(paintTimer,1000);setInterval(refresh,3000);
+setInterval(refresh,3000);
 
 /* Магазин */
 const glove=(a,b)=>`<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M28 48C26 24 46 12 62 17c16 5 22 20 18 36-2 8-8 12-14 14v14H36V67c-5-4-8-10-8-19z" fill="${a}"/><path d="M28 52c-9-2-12 10-4 15 5 3 11 0 12-6z" fill="${a}"/><rect x="34" y="80" width="34" height="14" rx="4" fill="${b}"/><path d="M42 26c6-5 16-4 20 2" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linecap="round" fill="none"/></svg>`;
@@ -94,13 +84,6 @@ const ALL={
 };
 const CASE=[['knife','0.01'],['bgloves','0.01'],['stone','25'],['board','35'],['stick','39.98']];
 const dl=id=>{const[a,b]=ALL[id].d;return a===b?`${a} ${pxw(a)}`:`${a}–${b} клітинок`};
-function hitUI(){
-  if(!ST)return;
-  const b=ST.battle,u=ST.user,left=Math.max(0,HL.left-Math.round((Date.now()-HL.at)/1000)),bt=$('#hit');
-  bt.disabled=!(b.running&&u.team&&sel)||left>0;
-  bt.textContent=left>0?'Вдарити через '+fmt(left):'Вдарити';
-}
-setInterval(hitUI,1000);
 const emo=id=>ALL[id].e||'🥊';
 function boxAnim(p){
   return new Promise(res=>{
@@ -159,24 +142,27 @@ function shop(){
 $('#pbtn').onclick=async()=>{if(await act('/api/promo',{code:$('#pin').value},'Промокод активовано'))$('#pin').value=''};
 
 function paint(){
-  const u=ST.user,b=ST.battle;W=b.w;H=b.h;
+  const u=ST.user;
   ['hw','pw'].forEach(i=>$('#'+i).textContent=u.w);
   ['hd','pd'].forEach(i=>$('#'+i).textContent=u.d);
   $('#uid').textContent=u.id;$('#nick').textContent=u.name;$('#lvl').textContent=u.level;
-  $('#team').textContent=u.team?(u.team==='b'?'Синя':'Червона'):'—';
-  const key=b.px+(u.team||'');if(key!==lastPx){lastPx=key;draw(b.px,u.team)}
-  const nb=b.px.split('b').length-1,pb=nb/b.px.length*100;
-  $('#sb').style.width=pb+'%';$('#sr').style.width=(100-pb)+'%';$('#pbl').textContent='Сині '+pb.toFixed(1)+'%';$('#prl').textContent='Червоні '+(100-pb).toFixed(1)+'%';
-  T={running:b.running,finished:b.finished,left:b.remaining,at:Date.now()};paintTimer();
-  $('#pick').classList.toggle('on',b.running&&!u.team);
-  const side=u.team==='b'?'синіх':'червоних';
-  $('#status').textContent=b.running?(u.team?'Ти за '+side+'. Світліші клітинки — лінія фронту. Обери ціль: приціл покаже зону удару. Потім натисни «Вдарити».':''):
-    b.finished?(b.winner==='b'?'Битва закінчилась: перемогли сині.':b.winner==='r'?'Битва закінчилась: перемогли червоні.':'Битва закінчилась унічию.'):
-    'Битва ще не почалась. Чекай запуску від адміністратора.';
-  HL={left:u.hit_left,at:Date.now()};mark();hitUI();
+  $('#team').textContent=ST.region?ST.region.name:'—';
+  $('#oblast').classList.toggle('on',!ST.oblast);
+  if(!ST.oblast&&ST.regions&&rl!==ST.regions.length){
+    rl=ST.regions.length;
+    $('#olist').innerHTML=ST.regions.map(r=>`<button class="ob" data-id="${r.id}">${r.name}</button>`).join('');
+    $$('#olist .ob').forEach(b=>b.onclick=()=>{chosen=b.dataset.id;$$('#olist .ob').forEach(x=>x.classList.toggle('on',x===b));$('#ook').disabled=false;$('#ook').textContent='Підтвердити: '+b.textContent});
+  }
+  if(ST.region){
+    if(reg!==ST.region.id)setRegion(ST.region);
+    $('#rname').textContent=ST.region.name;
+    $('#status').textContent='Торкнись клітинки, щоб позначити її. Клани й завоювання області будуть наступним етапом.';
+  }
   SP={left:u.spin_left,at:Date.now()};
   shop();inv();spinUI();
 }
+$('#ook').onclick=()=>{if(chosen)act('/api/oblast',{id:chosen},'Область обрано')};
+
 /* Поповнення W coins зірками Telegram: 2 зірки = 1 W coin */
 const STARS=2;
 const costUI=()=>{const n=parseInt($('#tw').value,10);$('#tcost').textContent=n>0?'До сплати: '+n*STARS+' ⭐':''};
