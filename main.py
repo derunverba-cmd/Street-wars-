@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # main.py: запуск. Telegram-бот і сервер сторінки гри.
 # Змінні Railway: BOT_TOKEN, PORT (8080), DATABASE_URL
+import html
 import json
 import os
 import threading
@@ -11,25 +12,25 @@ from telebot import types
 
 from core import *  # noqa: F401,F403
 from game import *  # noqa: F401,F403
+from clanlogic import set_invite
 
 
 def index_report():
     """Перевіряємо, що файли гри цілі (не обрізані під час копіювання)."""
     try:
-        with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
-            page = f.read()
-        with open(os.path.join(HERE, "app.js"), encoding="utf-8") as f:
-            js = f.read()
+        read = lambda n: open(os.path.join(HERE, n), encoding="utf-8").read()
+        page, js, cjs = read("index.html"), read("app.js"), read("clans.js")
     except OSError:
         return 0, 0, False
     ok = (page.rstrip().endswith("</html>") and 'id="end"' in page
-          and js.rstrip().endswith("window.__ok=true;"))
-    return len(page.encode()), len(js.encode()), ok
+          and js.rstrip().endswith("window.__ok=true;") and cjs.rstrip().endswith("window.__clans=true;"))
+    return len(page.encode()), len(js.encode()) + len(cjs.encode()), ok
 
 
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/index.html": ("index.html", "text/html; charset=utf-8"),
-          "/app.js": ("app.js", "application/javascript; charset=utf-8")}
+          "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+          "/clans.js": ("clans.js", "application/javascript; charset=utf-8")}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -89,13 +90,24 @@ def webapp_url():
 @bot.message_handler(commands=["start", "play"])
 def on_start(message):
     url = webapp_url()
+    text = "🎮 <b>Гра</b>\nНатисни кнопку, щоб відкрити карту."
+    parts = message.text.split()
+    if len(parts) > 1 and parts[1].startswith("clan_") and parts[1][5:].isdigit():
+        fu = message.from_user
+        with lock:
+            u = get_user({"id": fu.id, "username": fu.username, "first_name": fu.first_name})
+            cid = int(parts[1][5:])
+            set_invite(u, cid)
+            c = clans.get(cid)
+        if c:
+            text = (f"🛡 Тебе запросили в клан «{html.escape(c['name'])}».\n"
+                    "Відкрий гру, обери свою область (вона має збігатися з областю клану) і прийми запрошення.")
     if not url:
         bot.reply_to(message, "⚠️ Адреса застосунку ще не налаштована.")
         return
     kb = types.InlineKeyboardMarkup()
     kb.add(types.InlineKeyboardButton("🎮 Відкрити гру", web_app=types.WebAppInfo(url)))
-    bot.send_message(message.chat.id, "🎮 <b>Гра</b>\nНатисни кнопку, щоб відкрити карту.",
-                     reply_markup=kb)
+    bot.send_message(message.chat.id, text, reply_markup=kb)
 
 
 @bot.message_handler(commands=["timer"])
