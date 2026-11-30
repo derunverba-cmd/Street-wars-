@@ -11,6 +11,17 @@ function drawClans(){
     box.append(d);
   });
 }
+let WR={left:0,at:0};
+function warHTML(){
+  const w=ST.war||{state:'idle'},c=ST.clan;
+  if(w.state==='poll')return `<div class="card" style="margin-bottom:10px"><b>⚔️ Опитування в боті</b><p class="center">Голоси ✅: ${w.yes} із ${w.need}. Лишилось <b id="wt"></b></p></div>`;
+  if(w.state==='prep')return '<div class="card" style="margin-bottom:10px"><b>🛡 Підготовка до воєнного стану</b><p class="center">До початку війни: <b id="wt"></b></p></div>';
+  if(w.state==='war')return '<div class="card" style="margin-bottom:10px"><b>⚔️ Війна триває</b><p class="center">Залишилось: <b id="wt"></b></p></div>';
+  if(c&&c.mine_owner&&c.start)return '<div class="card" style="margin-bottom:10px"><b>Завоювати область</b><p class="center">Усім гравцям області прийде запитання в боті.</p><button id="cw">Завоювати</button></div>';
+  return '';
+}
+function warTick(){const e=$('#wt');if(e&&ST&&ST.war)e.textContent=fmt(Math.max(0,WR.left-Math.round((Date.now()-WR.at)/1000)))}
+setInterval(warTick,1000);
 function invite(){
   const link=ST.clan&&ST.clan.link;if(!link)return toast('Посилання поки недоступне');
   const text='Вступай до мого клану «'+ST.clan.name+'»!';
@@ -24,6 +35,7 @@ function bindClan(){
   on('cj',()=>act('/api/clan/join',{id:ST.invite.id},'Ти в клані'));
   on('cd',()=>act('/api/clan/decline',{}));
   on('ci',invite);
+  on('cw',()=>act('/api/war/start',{},'Запитання розіслано в боті'));
 }
 function clanUI(){
   const b=$('#clanbox'),c=ST.clan,inv=ST.invite;let h='';
@@ -32,9 +44,11 @@ function clanUI(){
   else if(!c)h='<div class="card"><b>Ти ще без клану</b><p class="center">Створи клан, щоб з’явитись на карті, або прийми запрошення.</p><button id="cc">Створити клан</button></div>';
   else if(!c.start)h=`<div class="card"><b>Клан «${esc(c.name)}»</b><p class="center">${c.mine_owner?'Торкнись клітинки на карті: це буде стартова клітинка клану. Потім натисни «Закріпити». Змінити її буде не можна.':'Засновник ще обирає стартову клітинку.'}</p>${c.mine_owner?'<button id="cs" disabled>Закріпити стартову клітинку</button>':''}</div>`;
   else h=`<div class="card"><b>Клан «${esc(c.name)}»</b> <span style="color:${c.color}">●</span><p class="center">Учасників: ${c.members}</p><button id="ci">Запросити в клан</button></div>`;
+  h=warHTML()+h;WR={left:(ST.war||{}).left||0,at:Date.now()};
   if((ST.clans||[]).length)h+='<div class="card" style="margin-top:10px"><b>Клани області</b>'+ST.clans.map(x=>`<div class="inv-row"><span style="color:${x.color}">●</span><b>${esc(x.name)}<small>учасників: ${x.members}${x.start?'':' · без стартової клітинки'}</small></b></div>`).join('')+'</div>';
   if(b.dataset.h!==h){b.dataset.h=h;b.innerHTML=h;bindClan()}
   const cs=$('#cs');if(cs)cs.disabled=!sel;
+  warTick();
 }
 $('#cx').onclick=()=>$('#clanmk').classList.remove('on');
 $('#clanmk').onclick=e=>{if(e.target.id==='clanmk')$('#clanmk').classList.remove('on')};
