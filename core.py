@@ -45,7 +45,7 @@ CASES = {"bronze": {"cur": "w", "price": 20,
 PRIZE_ON_TIME_WIN = True       # приз переможцям і тоді, коли битва закінчилась за часом
 STARS_PER_W = 2               # скільки зірок Telegram коштує 1 W coin
 MAX_TOPUP_W = 5000             # максимум W coins за одне поповнення
-PROMOS = {"start": {"w": 0, "d": 100}, "winter": {"w": 20, "d": 0}}
+PROMOS = {"start": {"w": 0, "d": 100}}
 
 bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
 lock = threading.RLock()
@@ -89,6 +89,7 @@ def fresh_pixels():
 
 
 users = {}
+clans = {}                     # клани: id -> дані клану
 paid_ids = set()               # вже зараховані платежі, щоб не нарахувати двічі
 battle = {"id": 0, "end": 0.0, "total": 0, "px": fresh_pixels(), "teams": {}, "cd": {}, "over": False, "winner": None}
 
@@ -101,6 +102,8 @@ if DB_URL:
             battle.setdefault("over", time.time() >= battle["end"])
         elif k.startswith("pay:"):
             paid_ids.add(k[4:])
+        elif k.startswith("clan:"):
+            clans[int(k[5:])] = json.loads(v)
         elif k.startswith("user:"):
             users[int(k[5:])] = json.loads(v)
     print("База підключена, гравців:", len(users))
