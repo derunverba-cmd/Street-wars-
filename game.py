@@ -7,6 +7,7 @@ from collections import deque
 from telebot import types
 
 from core import *  # noqa: F401,F403
+from regions import GRID, REGIONS
 
 
 def equipped_of(u):
@@ -22,7 +23,7 @@ def give(u, item):
         u["equipped"] = item
 
 
-def state_for(u):
+def _state_base(u):
     now = time.time()
     left = max(0, int(battle["end"] - now))
     return {
@@ -36,6 +37,18 @@ def state_for(u):
                    "finished": battle["total"] > 0 and left == 0, "total": battle["total"],
                    "w": W, "h": H, "px": battle["px"], "winner": battle.get("winner")},
     }
+
+
+def state_for(u):
+    out = _state_base(u)
+    ob = u.get("oblast")
+    out["oblast"] = ob if ob in GRID else None
+    if ob in GRID:
+        name = next(r["name"] for r in REGIONS if r["id"] == ob)
+        out["region"] = {"id": ob, "name": name, **GRID[ob]}
+    else:
+        out["regions"] = REGIONS
+    return out
 
 
 def nbrs(i):
@@ -239,6 +252,13 @@ def route(path, u, d):
             payload=f"w:{u['id']}:{n}", provider_token="", currency="XTR",
             prices=[types.LabeledPrice(label=f"{n} W coins", amount=n * STARS_PER_W)])
         extra = {"link": link}
+    elif path == "/api/oblast":
+        if u.get("oblast"):
+            raise ApiError("Область уже обрано, змінити її не можна")
+        if d.get("id") not in GRID:
+            raise ApiError("Обери область зі списку")
+        u["oblast"] = d["id"]
+        put(f"user:{u['id']}", u)
     elif path == "/api/promo":
         code = str(d.get("code", "")).strip().lstrip("#").lower()
         p = PROMOS.get(code)
