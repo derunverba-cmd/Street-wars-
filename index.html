@@ -114,6 +114,13 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 #bname{min-height:48px;margin-top:6px;padding:0 16px;color:var(--text);font-weight:600;text-align:center}
 #bok{display:none;margin:0 auto;min-width:160px}
 @media (prefers-reduced-motion:reduce){.shake .bbase,.shake .blid{animation:none}}
+#vp{display:flex;align-items:center;justify-content:center}
+#pan{flex:none}
+.sheetfull{width:100%;height:100%;max-width:520px;display:flex;flex-direction:column;border-radius:0;padding:18px 14px calc(14px + env(safe-area-inset-bottom))}
+.sheetfull h2{text-align:center}
+#olist{flex:1;overflow:auto;margin:10px 0;display:grid;gap:8px;align-content:start}
+.ob{background:var(--bg);color:var(--text);border:1px solid var(--line);text-align:left}
+.ob.on{border-color:var(--w);box-shadow:inset 0 0 0 2px var(--w)}
 </style>
 </head>
 <body>
@@ -124,17 +131,12 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 
 <main>
   <section class="page on" id="map-p">
+    <h2 id="rname">Карта</h2>
     <div class="stage">
       <div id="vp"><div id="pan"><canvas id="cv"></canvas><div id="mk"></div></div></div>
-      <div id="timer"><small id="tl">Чекає старту</small><b id="tv">00:00</b></div>
       <div class="zoom"><button id="zi">+</button><button id="zo">−</button></div>
-      <div id="pick"><div class="card"><b>Обери сторону</b><p class="center">Змінити її до кінця битви не можна.</p>
-        <button id="pb" style="background:#3c64c8">Синя</button><button id="pr" style="background:#c4443f">Червона</button></div></div>
     </div>
-    <div id="score"><div id="sb"></div><div id="sr"></div></div>
-    <div id="pct"><span id="pbl"></span><span id="prl"></span></div>
     <p class="hint" id="status">Завантаження…</p>
-    <button id="hit" disabled>Вдарити</button>
   </section>
 
   <section class="page" id="profile-p">
@@ -143,7 +145,7 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
       <div class="row"><span>Айді</span><b id="uid">—</b></div>
       <div class="row"><span>Нік</span><b id="nick">Гравець</b></div>
       <div class="row"><span>Рівень</span><b id="lvl">1</b></div>
-      <div class="row"><span>Сторона</span><b id="team">—</b></div>
+      <div class="row"><span>Область</span><b id="team">—</b></div>
       <div class="coins">
         <div class="coin w"><span>W coins · поповнити ＋</span><b id="pw">0</b></div>
         <div class="coin d"><span>D coins</span><b id="pd">0</b></div>
@@ -193,6 +195,11 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 <div id="boxfx" class="ov"><div style="text-align:center">
   <div class="stage2"><div class="glow"></div><div class="prize" id="bprize"></div><div class="bbase"></div><div class="blid"></div></div>
   <p id="bname"></p><button id="bok">Забрати</button>
+</div></div>
+<div id="oblast" class="ov"><div class="card sheetfull">
+  <h2>ВИБЕРІТЬ СВОЮ ОБЛАСТЬ</h2>
+  <div id="olist"></div>
+  <button id="ook" disabled>Підтвердити</button>
 </div></div>
 <div id="toast"></div>
 
