@@ -58,6 +58,7 @@ function pick(e){
   const r=cv.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*RW),y=Math.floor((e.clientY-r.top)/r.height*RH);
   if(x<0||y<0||x>=RW||y>=RH||mask[y*RW+x]!=='1')return;
   sel=[x,y];mark();
+  if(typeof clanUI==='function'&&ST)clanUI();
 }
 function mark(){
   const m=$('#mk');if(!sel){m.style.display='none';return}
@@ -147,6 +148,7 @@ function paint(){
   ['hd','pd'].forEach(i=>$('#'+i).textContent=u.d);
   $('#uid').textContent=u.id;$('#nick').textContent=u.name;$('#lvl').textContent=u.level;
   $('#team').textContent=ST.region?ST.region.name:'—';
+  $('#clanrow').textContent=ST.clan?ST.clan.name:'—';
   $('#oblast').classList.toggle('on',!ST.oblast);
   if(!ST.oblast&&ST.regions&&rl!==ST.regions.length){
     rl=ST.regions.length;
@@ -156,7 +158,8 @@ function paint(){
   if(ST.region){
     if(reg!==ST.region.id)setRegion(ST.region);
     $('#rname').textContent=ST.region.name;
-    $('#status').textContent='Торкнись клітинки, щоб позначити її. Клани й завоювання області будуть наступним етапом.';
+    $('#status').textContent='Торкнись клітинки, щоб позначити її.';
+    if(typeof clanUI==='function'){clanUI();drawClans()}
   }
   SP={left:u.spin_left,at:Date.now()};
   shop();inv();spinUI();
