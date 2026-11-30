@@ -90,6 +90,7 @@ def fresh_pixels():
 
 users = {}
 clans = {}                     # клани: id -> дані клану
+wars = {}                      # війни за області: id області -> стан
 paid_ids = set()               # вже зараховані платежі, щоб не нарахувати двічі
 battle = {"id": 0, "end": 0.0, "total": 0, "px": fresh_pixels(), "teams": {}, "cd": {}, "over": False, "winner": None}
 
@@ -102,6 +103,8 @@ if DB_URL:
             battle.setdefault("over", time.time() >= battle["end"])
         elif k.startswith("pay:"):
             paid_ids.add(k[4:])
+        elif k.startswith("war:"):
+            wars[k[4:]] = json.loads(v)
         elif k.startswith("clan:"):
             clans[int(k[5:])] = json.loads(v)
         elif k.startswith("user:"):
