@@ -13,6 +13,7 @@ from telebot import types
 from core import *  # noqa: F401,F403
 from game import *  # noqa: F401,F403
 from clanlogic import set_invite
+from conquest import vote
 
 
 def index_report():
@@ -173,6 +174,24 @@ def on_paid(message):
         u["w"] += coins
         put(f"user:{uid}", u)
     bot.send_message(uid, f"✅ Поповнення пройшло: +{coins} W coins")
+
+
+@bot.callback_query_handler(func=lambda c: c.data and c.data.startswith("v:"))
+def on_vote(call):
+    """Кнопки ✅/❌ під запитанням «Чи готові ви завоювати свою область?»"""
+    try:
+        _, yn, ob = call.data.split(":", 2)
+    except ValueError:
+        return
+    reply = vote(call.from_user.id, ob, yn == "y")
+    bot.answer_callback_query(call.id, reply)
+    if reply.startswith("Твій голос"):
+        try:
+            base = call.message.text.split("\n\nТвій голос")[0]
+            bot.edit_message_text(base + "\n\n" + reply, call.message.chat.id, call.message.message_id,
+                                  reply_markup=call.message.reply_markup)
+        except Exception:
+            pass
 
 
 def run_bot():
