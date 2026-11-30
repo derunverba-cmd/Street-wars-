@@ -94,7 +94,10 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 #pbl{color:#7fa2ff}#prl{color:#ff8f87}
 .ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,12,20,.88);z-index:50}
 .ov.on{display:flex}
-#topup{align-items:flex-end}
+#topup,#clanmk{align-items:flex-end}
+#marks{position:absolute;inset:0;pointer-events:none}
+.cm{position:absolute;outline:calc(1.5px/var(--z,1)) solid #fff;z-index:1}
+#mk{z-index:2}
 .sheet{width:100%;border-radius:18px 18px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom));text-align:center}
 .sheet input{width:100%;margin:10px 0 6px;text-align:center}
 .sheet button{width:100%;margin-top:8px}
@@ -133,10 +136,11 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
   <section class="page on" id="map-p">
     <h2 id="rname">Карта</h2>
     <div class="stage">
-      <div id="vp"><div id="pan"><canvas id="cv"></canvas><div id="mk"></div></div></div>
+      <div id="vp"><div id="pan"><canvas id="cv"></canvas><div id="marks"></div><div id="mk"></div></div></div>
       <div class="zoom"><button id="zi">+</button><button id="zo">−</button></div>
     </div>
     <p class="hint" id="status">Завантаження…</p>
+    <div id="clanbox"></div>
   </section>
 
   <section class="page" id="profile-p">
@@ -146,6 +150,7 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
       <div class="row"><span>Нік</span><b id="nick">Гравець</b></div>
       <div class="row"><span>Рівень</span><b id="lvl">1</b></div>
       <div class="row"><span>Область</span><b id="team">—</b></div>
+      <div class="row"><span>Клан</span><b id="clanrow">—</b></div>
       <div class="coins">
         <div class="coin w"><span>W coins · поповнити ＋</span><b id="pw">0</b></div>
         <div class="coin d"><span>D coins</span><b id="pd">0</b></div>
@@ -201,9 +206,16 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
   <div id="olist"></div>
   <button id="ook" disabled>Підтвердити</button>
 </div></div>
+<div id="clanmk" class="ov"><div class="card sheet">
+  <b>Новий клан</b>
+  <input id="cname" maxlength="20" placeholder="Назва клану (2–20 символів)" autocomplete="off">
+  <button id="cgo">Створити</button>
+  <button id="cx" class="ghost">Закрити</button>
+</div></div>
 <div id="toast"></div>
 
 <script src="/app.js" onerror="__say('Не вдалося завантажити app.js')"></script>
+<script src="/clans.js" onerror="__say('Не вдалося завантажити clans.js')"></script>
 <div id="end"></div>
 </body>
   </html>
