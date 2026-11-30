@@ -8,6 +8,7 @@ from telebot import types
 
 from core import *  # noqa: F401,F403
 import clanlogic
+import conquest
 from regions import GRID, REGIONS
 
 
@@ -43,6 +44,7 @@ def _state_base(u):
 def state_for(u):
     out = _state_base(u)
     clanlogic.add_state(u, out)
+    conquest.add_state(u, out)
     ob = u.get("oblast")
     out["oblast"] = ob if ob in GRID else None
     if ob in GRID:
@@ -197,6 +199,7 @@ def watcher():
         try:
             with lock:
                 check_battle()
+                conquest.tick()
         except Exception as e:
             print("Помилка перевірки битви:", e)
 
@@ -261,6 +264,8 @@ def route(path, u, d):
             raise ApiError("Обери область зі списку")
         u["oblast"] = d["id"]
         put(f"user:{u['id']}", u)
+    elif path == "/api/war/start":
+        conquest.start(u)
     elif path.startswith("/api/clan/"):
         clanlogic.handle(path.rsplit("/", 1)[1], u, d)
     elif path == "/api/promo":
