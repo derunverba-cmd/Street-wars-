@@ -7,6 +7,7 @@ from collections import deque
 from telebot import types
 
 from core import *  # noqa: F401,F403
+import clanlogic
 from regions import GRID, REGIONS
 
 
@@ -41,6 +42,7 @@ def _state_base(u):
 
 def state_for(u):
     out = _state_base(u)
+    clanlogic.add_state(u, out)
     ob = u.get("oblast")
     out["oblast"] = ob if ob in GRID else None
     if ob in GRID:
@@ -259,6 +261,8 @@ def route(path, u, d):
             raise ApiError("Обери область зі списку")
         u["oblast"] = d["id"]
         put(f"user:{u['id']}", u)
+    elif path.startswith("/api/clan/"):
+        clanlogic.handle(path.rsplit("/", 1)[1], u, d)
     elif path == "/api/promo":
         code = str(d.get("code", "")).strip().lstrip("#").lower()
         p = PROMOS.get(code)
