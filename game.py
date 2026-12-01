@@ -49,7 +49,7 @@ def state_for(u):
     out["oblast"] = ob if ob in GRID else None
     if ob in GRID:
         name = next(r["name"] for r in REGIONS if r["id"] == ob)
-        out["region"] = {"id": ob, "name": name, **GRID[ob]}
+        out["region"] = {"id": ob, "name": name, **GRID[ob], "own": own_rle(ob)}
     else:
         out["regions"] = REGIONS
     return out
@@ -266,6 +266,8 @@ def route(path, u, d):
         put(f"user:{u['id']}", u)
     elif path == "/api/war/start":
         conquest.start(u)
+    elif path == "/api/war/hit":
+        conquest.hit(u, d)
     elif path.startswith("/api/clan/"):
         clanlogic.handle(path.rsplit("/", 1)[1], u, d)
     elif path == "/api/promo":
