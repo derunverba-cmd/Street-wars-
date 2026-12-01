@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 # clanlogic.py: клани (створення, стартова клітинка, запрошення, вступ).
+from collections import Counter
+
 from core import *  # noqa: F401,F403
 from regions import GRID, REGIONS
 
@@ -33,7 +35,8 @@ def add_state(u, out):
     inv = clans.get(u.get("invite"))
     out["invite"] = ({"id": inv["id"], "name": inv["name"], "oblast": _oblast_name(inv["oblast"]),
                       "ok": inv["oblast"] == ob} if inv and not c else None)
-    out["clans"] = [view(x) for x in clans.values() if x["oblast"] == ob] if ob else []
+    cnt = Counter(own_get(ob)) if ob else {}
+    out["clans"] = [{**view(x), "cells": cnt.get(x["id"], 0)} for x in clans.values() if x["oblast"] == ob] if ob else []
 
 
 def set_invite(u, cid):
@@ -76,9 +79,11 @@ def start(u, d):
     g = GRID[c["oblast"]]
     if not (0 <= x < g["w"] and 0 <= y < g["h"]) or g["mask"][y * g["w"] + x] != "1":
         raise ApiError("Обери клітинку всередині області")
-    if any(o["oblast"] == c["oblast"] and o["start"] == [x, y] for o in clans.values()):
+    if own_get(c["oblast"])[y * g["w"] + x] or any(o["oblast"] == c["oblast"] and o["start"] == [x, y] for o in clans.values()):
         raise ApiError("Цю клітинку вже зайнято іншим кланом")
     c["start"] = [x, y]
+    own_get(c["oblast"])[y * g["w"] + x] = c["id"]
+    own_save(c["oblast"])
     put(f"clan:{c['id']}", c)
 
 
