@@ -91,6 +91,7 @@ def fresh_pixels():
 users = {}
 clans = {}                     # клани: id -> дані клану
 wars = {}                      # війни за області: id області -> стан
+owners = {}                    # власність клітинок: id області -> [[клан, довжина], ...]
 paid_ids = set()               # вже зараховані платежі, щоб не нарахувати двічі
 battle = {"id": 0, "end": 0.0, "total": 0, "px": fresh_pixels(), "teams": {}, "cd": {}, "over": False, "winner": None}
 
@@ -103,6 +104,8 @@ if DB_URL:
             battle.setdefault("over", time.time() >= battle["end"])
         elif k.startswith("pay:"):
             paid_ids.add(k[4:])
+        elif k.startswith("own:"):
+            owners[k[4:]] = json.loads(v)
         elif k.startswith("war:"):
             wars[k[4:]] = json.loads(v)
         elif k.startswith("clan:"):
@@ -141,3 +144,36 @@ def get_user(tu):
         u["name"] = name
         put(f"user:{uid}", u)
     return u
+
+
+# ---------- власність клітинок областей (0 = нічия, інакше id клану) ----------
+from regions import GRID  # noqa: E402
+
+_own = {}
+
+
+def _rle(lst):
+    out = []
+    for v in lst:
+        if out and out[-1][0] == v:
+            out[-1][1] += 1
+        else:
+            out.append([v, 1])
+    return out
+
+
+def own_get(ob):
+    if ob not in _own:
+        size = GRID[ob]["w"] * GRID[ob]["h"]
+        lst = [v for v, n in owners.get(ob, []) for _ in range(n)]
+        _own[ob] = lst if len(lst) == size else [0] * size
+    return _own[ob]
+
+
+def own_save(ob):
+    owners[ob] = _rle(_own[ob])
+    put(f"own:{ob}", owners[ob])
+
+
+def own_rle(ob):
+    return _rle(own_get(ob))
