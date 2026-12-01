@@ -62,7 +62,8 @@ function pick(e){
 }
 function mark(){
   const m=$('#mk');if(!sel){m.style.display='none';return}
-  m.style.display='block';m.style.left=sel[0]/RW*100+'%';m.style.top=sel[1]/RH*100+'%';m.style.width=100/RW+'%';m.style.height=100/RH+'%';
+  const r=(ST&&ST.war&&ST.war.state==='war'&&ST.clan&&ST.user.aim)||0,k=2*r+1;
+  m.style.display='block';m.style.left=(sel[0]-r)/RW*100+'%';m.style.top=(sel[1]-r)/RH*100+'%';m.style.width=k/RW*100+'%';m.style.height=k/RH*100+'%';
 }
 
 /* Таймер: відлік іде на сервері, усі бачать те саме */
