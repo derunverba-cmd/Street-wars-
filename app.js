@@ -11,14 +11,15 @@ async function api(path,body){
   try{
     const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Init-Data':INIT,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:ac.signal});
     const j=await r.json().catch(()=>({}));
+    if(j&&j.locked){if(window.lockShow)lockShow(j);throw new Error('locked')}
     if(!r.ok)throw new Error(j.error||'Помилка зв’язку');
     if(!(j&&j.user&&j.battle))throw new Error('Сервер надіслав неправильну відповідь');
     return j;
   }catch(e){if(e.name==='AbortError')throw new Error('Сервер не відповідає, спробуй за хвилину');throw e}
   finally{clearTimeout(tm)}
 }
-async function act(path,body,ok){try{ST=await api(path,body);paint();if(ok)toast(ok);return true}catch(e){toast(e.message);return false}}
-async function refresh(){if(spinning)return;try{ST=await api('/api/state');paint()}catch(e){$('#status').textContent=INIT?e.message:'Відкрий гру через Telegram-бота.'}}
+async function act(path,body,ok){try{ST=await api(path,body);paint();if(ok)toast(ok);return true}catch(e){if(e.message!=='locked')toast(e.message);return false}}
+async function refresh(){if(spinning)return;try{ST=await api('/api/state');paint()}catch(e){if(e.message==='locked')return;const t=INIT?e.message:'Відкрий гру через Telegram-бота.';$('#status').textContent=t;if(window.lockMsg)lockMsg(t)}}
 
 $$('nav button').forEach(b=>b.onclick=()=>{
   $$('nav button').forEach(x=>x.classList.toggle('on',x===b));
@@ -144,6 +145,7 @@ function shop(){
 $('#pbtn').onclick=async()=>{if(await act('/api/promo',{code:$('#pin').value},'Промокод активовано'))$('#pin').value=''};
 
 function paint(){
+  if(window.lockHide)lockHide();
   const u=ST.user;
   ['hw','pw'].forEach(i=>$('#'+i).textContent=u.w);
   ['hd','pd'].forEach(i=>$('#'+i).textContent=u.d);
