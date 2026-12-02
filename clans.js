@@ -16,6 +16,13 @@ function drawClans(){
       c.fillStyle='rgba(255,255,255,.35)';c.fillRect(x,y,1,1);
     }
   }
+  const box=$('#marks');box.innerHTML='';     // стартові клітинки кланів: кольорова точка з білою рамкою
+  (ST.clans||[]).forEach(k=>{
+    if(!k.start)return;
+    const d=document.createElement('div');d.className='cm';d.title=k.name;
+    d.style.cssText=`left:${k.start[0]/RW*100}%;top:${k.start[1]/RH*100}%;width:${100/RW}%;height:${100/RH}%;background:${k.color}`;
+    box.append(d);
+  });
 }
 let WR={left:0,at:0};
 function warHTML(){
