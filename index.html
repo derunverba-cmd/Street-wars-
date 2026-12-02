@@ -9,7 +9,7 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 window.__ok=false;
-function __say(t){var s=document.getElementById('status');if(s)s.textContent=t}
+function __say(t){var s=document.getElementById('status');if(s)s.textContent=t;var l=document.getElementById('lockmsg');if(l)l.textContent=t}
 window.addEventListener('error',function(e){__say('Помилка: '+e.message)});
 window.addEventListener('unhandledrejection',function(e){__say('Помилка: '+((e.reason&&e.reason.message)||e.reason))});
 setTimeout(function(){
@@ -127,6 +127,7 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 </style>
 </head>
 <body>
+<div id="lock" style="position:fixed;inset:0;z-index:100;background:#000;color:#fff;display:flex;align-items:center;justify-content:center"><div id="lockmsg" style="color:#8f97b5">Завантаження…</div></div>
 <header>
   <h1>Гра</h1>
   <div class="bal"><div class="chip w">W <b id="hw">0</b> +</div><div class="chip d">D <b id="hd">0</b></div></div>
@@ -214,6 +215,7 @@ nav button.on i{filter:drop-shadow(0 0 6px var(--acc))}
 </div></div>
 <div id="toast"></div>
 
+<script src="/lock.js" onerror="__say('Не вдалося завантажити lock.js')"></script>
 <script src="/app.js" onerror="__say('Не вдалося завантажити app.js')"></script>
 <script src="/clans.js" onerror="__say('Не вдалося завантажити clans.js')"></script>
 <div id="end"></div>
