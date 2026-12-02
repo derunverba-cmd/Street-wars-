@@ -20,18 +20,22 @@ def index_report():
     """Перевіряємо, що файли гри цілі (не обрізані під час копіювання)."""
     try:
         read = lambda n: open(os.path.join(HERE, n), encoding="utf-8").read()
-        page, js, cjs = read("index.html"), read("app.js"), read("clans.js")
+        page, js, cjs, ljs = read("index.html"), read("app.js"), read("clans.js"), read("lock.js")
+        logo = os.path.getsize(os.path.join(HERE, "logo.webp"))
     except OSError:
         return 0, 0, False
     ok = (page.rstrip().endswith("</html>") and 'id="end"' in page
-          and js.rstrip().endswith("window.__ok=true;") and cjs.rstrip().endswith("window.__clans=true;"))
+          and js.rstrip().endswith("window.__ok=true;") and cjs.rstrip().endswith("window.__clans=true;")
+          and ljs.rstrip().endswith("window.__lock=true;") and logo > 1000)
     return len(page.encode()), len(js.encode()) + len(cjs.encode()), ok
 
 
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/index.html": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"),
-          "/clans.js": ("clans.js", "application/javascript; charset=utf-8")}
+          "/clans.js": ("clans.js", "application/javascript; charset=utf-8"),
+          "/lock.js": ("lock.js", "application/javascript; charset=utf-8"),
+          "/logo.webp": ("logo.webp", "image/webp")}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -49,6 +53,9 @@ class Handler(BaseHTTPRequestHandler):
         tu = check_init(self.headers.get("X-Init-Data", ""))
         if not tu:
             return self.reply(401, {"error": "Відкрий гру через Telegram"})
+        if time.time() < LAUNCH_AT and not (LOCK_ADMIN_BYPASS and tu["id"] == ADMIN_ID):
+            return self.reply(200, {"locked": True, "launch_at": LAUNCH_AT, "now": time.time(),
+                                    "label": launch_label()})
         try:
             with lock:
                 self.reply(200, route(path, get_user(tu), data))
@@ -92,6 +99,8 @@ def webapp_url():
 def on_start(message):
     url = webapp_url()
     text = "🎮 <b>Гра</b>\nНатисни кнопку, щоб відкрити карту."
+    if time.time() < LAUNCH_AT:
+        text += f"\n\n🔒 Гру відкриють: {launch_label()}."
     parts = message.text.split()
     if len(parts) > 1 and parts[1].startswith("clan_") and parts[1][5:].isdigit():
         fu = message.from_user
