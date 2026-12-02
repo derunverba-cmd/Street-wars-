@@ -185,3 +185,20 @@ def own_save(ob):
 
 def own_rle(ob):
     return _rle(own_get(ob))
+
+
+# ---------- відкриття гри: до цього часу всередину не пускаємо ----------
+from datetime import datetime  # noqa: E402
+
+_la = os.environ.get("LAUNCH_AT", "2026-12-04T15:00:00+02:00")   # п'ятниця 4 грудня, 15:00 за Києвом
+_LA_DT = None if _la.lower() in ("", "off", "0") else datetime.fromisoformat(_la)
+LAUNCH_AT = _LA_DT.timestamp() if _LA_DT else 0
+LOCK_ADMIN_BYPASS = True       # адміністратор може заходити до відкриття (для перевірки)
+
+
+def launch_label():
+    days = ["понеділок", "вівторок", "середа", "четвер", "п’ятниця", "субота", "неділя"]
+    months = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня",
+              "вересня", "жовтня", "листопада", "грудня"]
+    d = _LA_DT
+    return f"{days[d.weekday()]}, {d.day} {months[d.month - 1]}, {d:%H:%M}" if d else ""
