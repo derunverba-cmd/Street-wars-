@@ -167,6 +167,14 @@ def own_get(ob):
         size = GRID[ob]["w"] * GRID[ob]["h"]
         lst = [v for v, n in owners.get(ob, []) for _ in range(n)]
         _own[ob] = lst if len(lst) == size else [0] * size
+        g, changed = GRID[ob], False
+        for cl in clans.values():      # стартові клітинки старих кланів теж належать їм
+            if cl["oblast"] == ob and cl["start"]:
+                i = cl["start"][1] * g["w"] + cl["start"][0]
+                if not _own[ob][i]:
+                    _own[ob][i], changed = cl["id"], True
+        if changed:
+            own_save(ob)
     return _own[ob]
 
 
